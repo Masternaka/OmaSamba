@@ -227,34 +227,14 @@ private slots:
         QVERIFY(service.units().isEmpty());
     }
 
-    void shares() {
+    void rejectUnsafeRemote() {
         Backend b;
-        QCOMPARE(b.save(1,-1,"studio","/tmp",false),4);
-        QCOMPARE(b.save(1,-1,"test","relative",true),2);
-        QCOMPARE(b.save(1,-1,"test","/tmp",true),0);
-        QCOMPARE(b.pages()[1].toList().size(),4);
-        b.remove(1,0);
-        QCOMPARE(b.pages()[5].toList().size(),1);
-        b.undo();
-        QCOMPARE(b.pages()[5].toList().size(),2);
-        b.undo(true);
-        QCOMPARE(b.pages()[5].toList().size(),1);
-    }
-    void membership() {
-        Backend b;
-        b.remove(2,0);
-        QCOMPARE(b.pages()[3].toList()[0].toMap()["detail"].toString(), QString("sam"));
-        QCOMPARE(b.pages()[5].toList().size(),1);
-        QCOMPARE(b.save(4,-1,"bad","smb://server",true),3);
-    }
-    void server() {
-        Backend b;
-        b.toggleServer();
-        QVERIFY(!b.running());
-        QVERIFY(b.pages()[5].toList().isEmpty());
-        b.undo();
-        QVERIFY(b.running());
-        QCOMPARE(b.pages()[5].toList().size(),2);
+        b.run("open",{{"uri","file:///etc"}});
+        QVERIFY(b.property("failed").toBool());
+        b.clear();
+        QVERIFY(!b.property("failed").toBool());
+        b.run("open",{{"uri","smb://user:password@host/share"}});
+        QVERIFY(b.property("failed").toBool());
     }
 
     void themeFallsBack() {
@@ -469,6 +449,7 @@ private slots:
         window->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(window));
 
+        QTest::keyClick(window, Qt::Key_9);
         QTRY_VERIFY(item(window->contentItem(),"smb.service-stop"));
         auto *stop = item(window->contentItem(),"smb.service-stop");
         auto *popup = window->findChild<QObject *>("serviceConfirm");
@@ -480,35 +461,33 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!popup->property("visible").toBool());
         QCOMPARE(lines(dir.path()+"/calls"),calls);
-        QVERIFY(item(window->contentItem(), "add"));
+        for(int i=1;i<=9;i++) {
+            QTest::keyClick(window, Qt::Key_0+i);
+            QTRY_COMPARE(window->property("page").toInt(), i-1);
+        }
         QTest::keyClick(window, Qt::Key_2);
-        QTRY_COMPARE(window->property("page").toInt(),1);
-        QTest::keyClick(window, Qt::Key_Space);
-        auto *editor = window->findChild<QObject *>("editor");
-        QVERIFY(editor);
-        QTRY_VERIFY(editor->property("opened").toBool());
+        auto *confirm = window->findChild<QObject *>("confirm");
+        QVERIFY(confirm);
+        QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        auto *invalid = window->findChild<QObject *>("invalid");
+        QVERIFY(invalid);
+        QTRY_VERIFY(invalid->property("opened").toBool());
+        QVERIFY(!confirm->property("opened").toBool());
         QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_VERIFY(!editor->property("visible").toBool());
-
-        QTest::keyClick(window, Qt::Key_E, Qt::ControlModifier);
-        QTRY_VERIFY(editor->property("opened").toBool());
-        auto *remove = item(window->contentItem(), "removeButton");
-        QVERIFY(remove);
-        QTest::mouseClick(window, Qt::LeftButton, {}, remove->mapToScene(remove->boundingRect().center()).toPoint());
-        auto *confirmation = window->findChild<QObject *>("confirm");
-        QVERIFY(confirmation);
-        QTRY_VERIFY(confirmation->property("opened").toBool());
+        QTRY_VERIFY(!invalid->property("visible").toBool());
+        QTest::keyClick(window, Qt::Key_8);
+        QTest::qWait(100);
+        auto *backup = item(window->contentItem(),"cmd-backup");
+        QVERIFY(backup);
+        QTest::mouseClick(window,Qt::LeftButton,{},backup->mapToScene(backup->boundingRect().center()).toPoint());
+        QTRY_VERIFY(confirm->property("opened").toBool());
         QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_VERIFY(!confirmation->property("visible").toBool());
-        QVERIFY(editor->property("opened").toBool());
-        auto *save = item(window->contentItem(), "saveButton");
-        QVERIFY(save);
-        QTest::mouseClick(window, Qt::LeftButton, {}, save->mapToScene(save->boundingRect().center()).toPoint());
-        QTRY_VERIFY(!editor->property("visible").toBool());
-        QCOMPARE(backend.pages()[6].toList().size(),2);
-
+        QTRY_VERIFY(!confirm->property("visible").toBool());
+        QVERIFY(!backend.busy());
+        QTest::keyClick(window, Qt::Key_5);
+        QTRY_VERIFY(item(window->contentItem(),"remote"));
         auto *help = window->findChild<QObject *>("help");
-        QTest::keyClick(window, '?');
+        QTest::keyClick(window, Qt::Key_F1);
         QTRY_VERIFY(help->property("opened").toBool());
         // A Material popup animates out: `opened` drops at once, `visible` after.
         QTest::keyClick(window, Qt::Key_Escape);

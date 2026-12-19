@@ -20,32 +20,152 @@ ApplicationWindow {
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
 
-    property int page: 8
-    readonly property int section: Math.max(page,1)
+    Component.onCompleted: win.svc.refresh()
+    property int page: 0
     readonly property var pages: [qsTr("Overview"), qsTr("Shares"), qsTr("Users"), qsTr("Groups"), qsTr("Network"), qsTr("Sessions"), qsTr("Activity"), qsTr("Settings"),qsTr("Services")]
-    readonly property var events: [qsTr("Demo started"), qsTr("Created"), qsTr("Updated"), qsTr("Removed"), qsTr("Disconnected"), qsTr("Server stopped"), qsTr("Server started")]
     readonly property color panel: Qt.tint(theme.background,Qt.alpha(theme.foreground,0.055))
     readonly property color line: Qt.alpha(theme.foreground,0.14)
     readonly property color muted: Qt.alpha(theme.foreground,0.72)
     readonly property color accent: theme.light ? Qt.darker(theme.accent,1.4) : theme.accent
-    readonly property bool free: !serviceConfirm.visible && !editor.visible && !confirm.visible && !help.visible
-    property int selected: -1
-    function edit(i) {
-        selected = i
-        const entry = backend.pages[section][i]
-        nameField.text = entry ? entry.name : ""
-        details.text = entry ? entry.detail : ""
-        flag.checked = entry ? entry.flag : section === 2
-        error.text = ""
-        editor.open()
+    property string pending: ""
+    property string caption: ""
+    property var original: null
+    readonly property bool typing: activeFocusControl instanceof TextField || activeFocusControl instanceof TextArea
+    readonly property bool free: !invalid.visible && !typing && !serviceConfirm.visible && !confirm.visible && !help.visible && !backend.busy
+    readonly property var shares: backend.model.shares || []
+    function ask(op, label) {
+        let valid=true
+        if (op==="add" || op==="edit")
+            valid=shareName.text.trim() && folder.text.startsWith("/") && (readers.text.trim() || writers.text.trim())
+        if (["create","password","enable","disable","delete","join","leave"].includes(op))
+            valid=login.text.trim()
+        if (op==="create" || op==="password") valid=valid && secret.text.length>=12
+        if (["group","join","leave"].includes(op)) valid=valid && groupName.text.startsWith("smb-")
+        if (op==="disconnect") valid=ip.text.trim()
+        if (op==="allow" || op==="revoke") valid=firewall.text.trim()
+        if (op==="unmount") valid=uri.text.startsWith("smb://")
+        if (op==="init" || op==="workgroup") valid=workgroup.text.trim()
+        if (!valid) { invalid.open(); return }
+        pending=op
+        caption=label
+        confirm.open()
     }
-    Shortcut { sequence: "?"; enabled: !serviceConfirm.visible && !editor.visible && !confirm.visible; onActivated: help.opened ? help.close() : help.open() }
-    Shortcut { sequence: "Q"; enabled: win.free; onActivated: Qt.quit() }
-    Shortcut { sequence: "Ctrl+Z"; enabled: win.free && win.page!==8; onActivated: backend.undo(false) }
-    Shortcut { sequence: "Ctrl+Shift+Z"; enabled: win.free && win.page!==8; onActivated: backend.undo(true) }
-    Shortcut { sequence: "Ctrl+N"; enabled: win.free && win.page < 5; onActivated: win.edit(-1) }
-    Shortcut { sequence: "Space"; enabled: win.free && win.page < 5; onActivated: win.edit(-1) }
-    Shortcut { sequence: "Ctrl+E"; enabled: win.free && win.page < 5 && table.count>0; onActivated: win.edit(0) }
+    function submit(op) {
+        const req = {}
+        if(["add","edit","remove"].includes(op)) {
+            req.name=shareName.text
+            req.path=folder.text
+            req.read=readers.text
+            req.write=writers.text
+            req.hidden=hiddenShare.checked
+            req.network=subnet.text
+            req.original=original
+        }
+        if(op==="permissions") req.path=folder.text
+        if(["create","password","enable","disable","delete","join","leave"].includes(op)) req.user=login.text
+        if(["create","password"].includes(op)) req.password=secret.text
+        if(["group","join","leave"].includes(op)) req.group=groupName.text
+        if(["open","unmount","mount"].includes(op)) req.uri=uri.text
+        if(["init","workgroup"].includes(op)) req.workgroup=workgroup.text
+        if(["allow","revoke"].includes(op)) req.network=firewall.text
+        if(op==="restore") req.backup=archive.currentText
+        if(op==="disconnect") req.ip=ip.text
+        backend.run(op,req)
+        secret.clear()
+    }
+    function selectShare(row) {
+        original=row
+        shareName.text=row?.name || ""
+        folder.text=row?.path || ""
+        readers.text=row?.read || ""
+        writers.text=row?.write || ""
+        subnet.text=row?.network || ""
+        hiddenShare.checked=!!row?.hidden
+    }
+    onClosing: backend.stopWatch()
+    Shortcut { sequence: "Ctrl+Shift+S"; enabled: win.free && win.page===1; onActivated: win.ask(win.original?"edit":"add",qsTr("Save")) }
+    onPageChanged: {
+        backend.stopWatch()
+        backend.clear()
+        secret.clear()
+        win.contentItem.forceActiveFocus()
+    }
+    Connections {
+        target: backend
+        function onFolderChosen(path) { folder.text=path }
+        function onCompleted() {
+            if (["add","edit","remove","restore","inspect"].includes(win.pending)) {
+                selectShare(null)
+                picker.currentIndex=0
+            }
+            if(backend.model.workgroup) workgroup.text=backend.model.workgroup
+            if(win.pending==="install") win.svc.refresh()
+        }
+    }
+    Shortcut { sequence: "?"; enabled: win.free; onActivated: help.open() }
+    Shortcut { sequence: "F1"; enabled: !serviceConfirm.visible && !confirm.visible; onActivated: help.open() }
+    Shortcut { sequence: "Ctrl+Q"; enabled: !backend.busy; onActivated: Qt.quit() }
+    Shortcut { sequence: "Escape"; enabled: win.typing && !confirm.visible && !help.visible; onActivated: win.contentItem.forceActiveFocus() }
+    component Field: TextField {
+        Layout.fillWidth: true
+        selectByMouse: true
+        maximumLength: 512
+    }
+    component Cmd: OmaButton {
+        required property string op
+        objectName: "cmd-" + op
+        property bool direct: false
+        enabled: !backend.busy
+        opacity: enabled ? 1 : 0.55
+        onClicked: {
+            if (direct) { win.pending=op; win.submit(op) }
+            else win.ask(op,text)
+        }
+    }
+    component Note: Txt {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        color: win.muted
+    }
+    component Actions: Flow {
+        Layout.fillWidth: true
+        spacing: 8
+    }
+    Sheet {
+        id: invalid
+        objectName: "invalid"
+        Note { text: qsTr("Check the required fields before continuing.") }
+        OmaButton { text: qsTr("Close"); onClicked: invalid.close() }
+    }
+    Sheet {
+        id: confirm
+        objectName: "confirm"
+        Note { text: win.caption; color: win.accent; font.bold: true; font.pixelSize: 19 }
+        Note {
+            text: {
+                switch(win.pending) {
+                    case "install": return "pacman -S --needed samba"
+                    case "helper": return "/usr/local/libexec/omasamba-admin"
+                    case "init": case "workgroup": return "/etc/samba/smb.conf  ·  "+workgroup.text
+                    case "restore": return archive.currentText
+                    case "backup": return "/etc/samba/smb.conf"
+                    case "add": case "edit": return shareName.text+"  ·  "+folder.text+"\n"+qsTr("Read only")+"  "+readers.text+"\n"+qsTr("Read / write")+"  "+writers.text+"\n"+subnet.text
+                    case "remove": return win.original?.name || ""
+                    case "group": case "join": case "leave": return groupName.text+"  "+login.text
+                    case "disconnect": return ip.text
+                    case "allow": case "revoke": return "UFW   TCP/445   "+firewall.text
+                    case "unmount": return uri.text
+                    default: return login.text
+                }
+            }
+        }
+        Note { text: qsTr("This action changes this computer. Check the details before continuing.") }
+        RowLayout {
+            Item { Layout.fillWidth: true }
+            OmaButton { text: qsTr("Cancel"); onClicked: confirm.close() }
+            OmaButton { primary: true; text: qsTr("Confirm"); onClicked: { confirm.close(); win.submit(win.pending) } }
+        }
+    }
     Shortcut { sequence: "1"; enabled: win.free; onActivated: win.page = 0 }
     Shortcut { sequence: "2"; enabled: win.free; onActivated: win.page = 1 }
     Shortcut { sequence: "3"; enabled: win.free; onActivated: win.page = 2 }
@@ -71,8 +191,8 @@ ApplicationWindow {
         }
     }
     Shortcut { sequence: "9"; enabled: win.free; onActivated: win.page=8 }
-    Shortcut { sequence: "F5"; enabled: win.free && win.page===8; onActivated: win.svc.refresh() }
-    onActiveChanged: if (active && page===8 && free && svc) svc.refresh()
+    Shortcut { sequence: "F5"; enabled: win.free && (win.page===8 || win.page===0); onActivated: win.svc.refresh() }
+    onActiveChanged: if (active && (page===8 || page===0) && free && svc) svc.refresh()
     Sheet {
         id: serviceConfirm
         objectName: "serviceConfirm"
@@ -214,6 +334,7 @@ ApplicationWindow {
                             required property string modelData
                             Layout.fillWidth: true
                             Layout.preferredHeight: 44
+                            enabled: !backend.busy || backend.watching
                             onClicked: win.page = index
                             background: Rectangle {
                                 radius: Math.min(5,theme.radius)
@@ -237,94 +358,8 @@ ApplicationWindow {
                 spacing: 18
                 RowLayout {
                     Txt { text: win.pages[win.page]; font.pixelSize: 27; font.bold: true; Layout.fillWidth: true }
-                    Txt { text: win.page===8 ? qsTr("LIVE  /  This computer") : qsTr("DEMO  /  In memory only"); color: win.accent; font.pixelSize: 13; font.weight: Font.DemiBold }
+                    Txt { text: qsTr("LIVE  /  This computer"); color: win.accent; font.pixelSize: 13; font.weight: Font.DemiBold }
                 }
-                Rectangle {
-                    visible: win.page===0 || win.page===7
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 94
-                    color: win.panel
-                    radius: theme.radius
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.margins: 20
-                        spacing: 16
-                        Rectangle { implicitWidth: 10; implicitHeight: 10; radius: 5; color: backend.running ? (theme.colors.green || win.accent) : win.muted }
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            Txt { text: backend.running ? qsTr("Server running") : qsTr("Server stopped"); font.pixelSize: 18; font.bold: true }
-                            Txt { text: "omarchy.local   /   192.0.2.10"; color: win.muted; font.pixelSize: 14 }
-                        }
-                        OmaButton { text: backend.running ? qsTr("Stop") : qsTr("Start"); onClicked: backend.toggleServer() }
-                    }
-                }
-                RowLayout {
-                    visible: win.page===0
-                    spacing: 12
-                    Repeater {
-                        model: [1,2,5]
-                        delegate: Button {
-                            id: stat
-                            required property int modelData
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 1
-                            Layout.preferredHeight: 90
-                            onClicked: win.page = modelData
-                            background: Rectangle { color: stat.hovered || stat.visualFocus ? win.panel : "transparent"; border.color: win.line; radius: theme.radius }
-                            contentItem: ColumnLayout {
-                                spacing: 0
-                                Txt { Layout.leftMargin: 8; text: backend.pages[stat.modelData].length; font.pixelSize: 26; font.bold: true; color: win.accent }
-                                Txt { Layout.leftMargin: 8; text: win.pages[stat.modelData]; color: win.muted }
-                            }
-                        }
-                    }
-                }
-                RowLayout {
-                    visible: win.page<5
-                    Txt { Layout.fillWidth: true; font.pixelSize: 18; font.bold: true; text: win.section===1 ? qsTr("Local shares") : win.section===4 ? qsTr("Remote shares") : "omarchy.local" }
-                    OmaButton { objectName: "add"; primary: true; text: "＋  " + qsTr("Add"); onClicked: win.edit(-1) }
-                }
-                ListView {
-                    id: table
-                    visible: win.page<7
-                    Layout.fillHeight: true
-                    Layout.fillWidth: true
-                    clip: true
-                    model: backend.pages[win.section] || []
-                    ScrollBar.vertical: ScrollBar {}
-                    Txt { anchors.centerIn: parent; visible: !table.count; text: qsTr("No entries"); color: win.muted }
-                    delegate: Item {
-                        required property int index
-                        required property var modelData
-                        id: entry
-                        width: table.width
-                        height: 76
-                        Rectangle { width: parent.width; height: 1; color: win.line }
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.rightMargin: 8
-                            spacing: 16
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                Txt { Layout.fillWidth: true; text: entry.modelData.name; font.bold: true }
-                                Txt { Layout.fillWidth: true; text: entry.modelData.detail; color: win.muted; font.pixelSize: 13 }
-                            }
-                            Txt {
-                                color: win.muted
-                                text: { switch(win.section) {
-                                    case 1: return entry.modelData.flag ? qsTr("Read / write") : qsTr("Read only")
-                                    case 2: return entry.modelData.flag ? qsTr("Enabled") : qsTr("Disabled")
-                                    case 4: return entry.modelData.flag ? qsTr("Mounted") : qsTr("Unmounted")
-                                    case 6: return win.events[entry.modelData.action] || ""
-                                    default: return "" }
-                                }
-                            }
-                            OmaButton { visible: win.section<6; text: win.section===5 ? qsTr("Disconnect") : qsTr("Edit"); onClicked: { win.selected=entry.index; if(win.section===5) confirm.open(); else win.edit(entry.index) } }
-                        }
-                    }
-                }
-                Txt { visible: win.page===7; Layout.fillWidth: true; wrapMode: Text.Wrap; text: qsTr("Close the app to reset the demo. No system changes are made.") }
                 Loader {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -332,7 +367,189 @@ ApplicationWindow {
                     active: win.page===8
                     sourceComponent: ServiceView {}
                 }
-                Item { visible: win.page===7; Layout.fillHeight: true }
+                ScrollView {
+                    id: form
+                    visible: win.page!==8
+                    Layout.fillHeight: true
+                    Layout.fillWidth: true
+                    contentWidth: availableWidth
+                    clip: true
+                    ColumnLayout {
+                        width: form.availableWidth-14
+                        spacing: 14
+                        enabled: !backend.busy
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 82
+                            visible: win.page===0
+                            color: win.panel
+                            radius: theme.radius
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.margins: 15
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    Txt { text: "smb.service   ·   "+(win.svc.units.length ? win.status(win.svc.units[0]) : "—"); font.bold: true; color: win.accent }
+                                    Txt { text: qsTr("Free space")+"   /   "+backend.storage; color: win.muted }
+                                }
+                                OmaButton { text: qsTr("Services")+"   →"; onClicked: win.page=8 }
+                            }
+                        }
+                        ColumnLayout {
+                            visible: win.page===0
+                            Layout.fillWidth: true
+                            spacing: 12
+                            Note { text: qsTr("Standalone server setup"); font.bold: true; font.pixelSize: 19; color: theme.foreground }
+                            Repeater {
+                                model: [qsTr("Samba package"),qsTr("Admin helper"),"/etc/samba/smb.conf"]
+                                delegate: RowLayout {
+                                    id: step
+                                    required property int index
+                                    required property string modelData
+                                    readonly property bool done: [backend.installed,backend.ready,backend.configured][index]
+                                    Layout.fillWidth: true
+                                    Txt { text: "0"+(step.index+1); color: win.accent; font.family: "monospace" }
+                                    Txt { Layout.fillWidth: true; text: step.modelData }
+                                    Txt { visible: step.done; text: qsTr("Present"); color: win.accent }
+                                    Cmd {
+                                        visible: !step.done && step.index<2
+                                        op: step.index===0?"install":"helper"
+                                        text: step.index===0 ? qsTr("Install Samba") : qsTr("Install helper")
+                                        primary: step.index===0 || backend.installed
+                                    }
+                                    OmaButton { visible: step.index===2 && !step.done; text: qsTr("Configure"); onClicked: win.page=7 }
+                                }
+                            }
+                            Note { text: qsTr("Setup does not start the service or open the firewall.") }
+                            Actions {
+                                Cmd { text: qsTr("Diagnostics"); op: "diagnose"; direct: true }
+                                Cmd { text: qsTr("Validate configuration"); op: "inspect"; direct: true }
+                            }
+                        }
+                        Note { visible: !backend.ready && win.page!==0 && win.page!==4; color: win.accent; text: qsTr("Install the admin helper first.") }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            visible: win.page===1
+                            RowLayout {
+                                Cmd { text: qsTr("Load shares"); op:"inspect"; direct:true }
+                                ComboBox {
+                                    id: picker
+                                    Layout.fillWidth: true
+                                    model: [qsTr("New share")].concat(Array.from(win.shares,x=>x.name))
+                                    onActivated: win.selectShare(currentIndex===0 ? null : win.shares[currentIndex-1])
+                                }
+                            }
+                            Field { id: shareName; placeholderText: qsTr("Name") }
+                            RowLayout {
+                                Field { id: folder; placeholderText: qsTr("Folder (/srv/data)") }
+                                OmaButton { text: qsTr("Browse"); onClicked: backend.choose() }
+                            }
+                            Note { text: qsTr("Enter existing accounts or @GROUP, separated by commas. Linux permissions still apply.") }
+                            RowLayout {
+                                Field { id: readers; placeholderText: qsTr("Read only") }
+                                Field { id: writers; placeholderText: qsTr("Read / write") }
+                            }
+                            RowLayout {
+                                Field { id: subnet; placeholderText: qsTr("Private subnet (optional)") }
+                                CheckBox { id: hiddenShare; text: qsTr("Hidden") }
+                            }
+                            Actions {
+                                Cmd { primary:true; text: qsTr("Save"); op: win.original?"edit":"add" }
+                                Cmd { text: qsTr("Check permissions"); op:"permissions"; direct:true }
+                                Cmd { visible: !!win.original; text: qsTr("Remove"); op:"remove" }
+                            }
+                        }
+                        Note { visible: win.page===2; text: qsTr("Use an existing Linux login and a password of at least 12 characters.") }
+                        Field { visible: win.page===2 || win.page===3; id: login; placeholderText: qsTr("Linux login") }
+                        Field { visible: win.page===2; id: secret; echoMode: TextInput.Password; placeholderText: qsTr("Samba password") }
+                        Actions {
+                            visible: win.page===2
+                            Cmd { text: qsTr("Users"); op:"users"; direct:true }
+                            Cmd { text: qsTr("Add account"); op:"create"; primary:true }
+                            Cmd { text: qsTr("Change password"); op:"password" }
+                            Cmd { text: qsTr("Enable"); op:"enable" }
+                            Cmd { text: qsTr("Disable"); op:"disable" }
+                            Cmd { text: qsTr("Remove"); op:"delete" }
+                        }
+                        Field { id: groupName; visible: win.page===3; placeholderText: "smb-studio" }
+                        Actions {
+                            visible: win.page===3
+                            Cmd { text: qsTr("Groups"); op:"groups"; direct:true }
+                            Cmd { text: qsTr("Create group"); op:"group" }
+                            Cmd { text: qsTr("Add member"); op:"join" }
+                            Cmd { text: qsTr("Remove member"); op:"leave" }
+                        }
+                        Field { visible: win.page===4; id: uri; objectName:"remote"; placeholderText:"smb://nas.local/media" }
+                        Actions {
+                            visible: win.page===4
+                            Cmd { text: qsTr("Open"); primary:true; op:"open"; direct:true }
+                            Cmd { text: qsTr("Mount"); op:"mount"; direct:true }
+                            Cmd { text: qsTr("Mounts"); op:"mounts"; direct:true }
+                            Cmd { text: qsTr("Unmount"); op:"unmount" }
+                        }
+                        RowLayout {
+                            visible: win.page===5
+                            Cmd { text: qsTr("Sessions and locks"); op:"sessions"; direct:true; primary:true }
+                            Field { id: ip; placeholderText: "192.168.1.42" }
+                            Cmd { text: qsTr("Disconnect IP"); op:"disconnect" }
+                        }
+                        Actions {
+                            visible: win.page===6
+                            Cmd { text: qsTr("Last 150 events"); op:"logs"; direct:true; primary:true }
+                        }
+                        Cmd {
+                            visible: win.page===5 || win.page===6
+                            text: qsTr("Monitor for 10 minutes")
+                            op: win.page===5 ? "watch-sessions" : "watch-logs"
+                            direct: true
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth:true
+                            visible: win.page===7
+                            Field { id: workgroup; text:"WORKGROUP"; placeholderText: qsTr("Workgroup") }
+                            Actions {
+                                Cmd { text: backend.configured ? qsTr("Update workgroup") : qsTr("Initialize server"); op: backend.configured?"workgroup":"init"; primary:true }
+                                Cmd { text: qsTr("Validate configuration"); op:"inspect"; direct:true }
+                            }
+                            RowLayout {
+                                Cmd { text: qsTr("Back up"); op:"backup" }
+                                ComboBox { id: archive; Layout.fillWidth:true; model: backend.backups }
+                                Cmd { text: qsTr("Restore"); op:"restore"; enabled: archive.currentIndex>=0 }
+                            }
+                            Note { text:"UFW   /   TCP 445" }
+                            Field { id: firewall; placeholderText:"192.168.1.0/24" }
+                            Actions {
+                                Cmd { text: qsTr("Allow subnet"); op:"allow" }
+                                Cmd { text: qsTr("Remove rule"); op:"revoke" }
+                            }
+                        }
+                    }
+                }
+                OmaButton {
+                    visible: backend.watching
+                    text: qsTr("Stop monitoring")
+                    onClicked: backend.stopWatch()
+                }
+                Txt {
+                    visible: !backend.watching && win.page!==8 && (backend.busy || backend.report.length>0)
+                    text: backend.busy ? qsTr("Working…") : backend.failed ? qsTr("Error") : qsTr("Result")
+                    color: win.accent
+                }
+                ScrollView {
+                    visible: win.page!==8 && backend.report.length>0
+                    Layout.fillWidth:true
+                    Layout.preferredHeight: win.page===5 || win.page===6 ? win.height*0.43 : win.height*0.24
+                    TextArea {
+                        text: backend.report
+                        readOnly:true
+                        selectByMouse:true
+                        font.family:"monospace"
+                        font.pixelSize:13
+                        textFormat:TextEdit.PlainText
+                        wrapMode:TextEdit.Wrap
+                        background: Rectangle { color:win.panel }
+                    }
+                }
             }
         }
     }
@@ -352,51 +569,16 @@ ApplicationWindow {
         }
     }
     Sheet {
-        id: editor
-        objectName: "editor"
-        onOpened: nameField.forceActiveFocus()
-        Txt { text: win.pages[win.section]; font.pixelSize: 21; font.bold: true }
-        TextField { id: nameField; Layout.fillWidth: true; placeholderText: qsTr("Name") }
-        TextField { id: details; Layout.fillWidth: true; placeholderText: ["",qsTr("Folder (/srv/data)"),qsTr("Full name"),qsTr("Members (alex, sam)"),"smb://nas.local/media"][win.section] || "" }
-        CheckBox { id: flag; visible: win.section!==3; text: win.section===1 ? qsTr("Read / write") : win.section===2 ? qsTr("Enabled") : qsTr("Mounted") }
-        Txt { id: error; visible: text.length>0; Layout.fillWidth: true; wrapMode: Text.Wrap; color: win.accent }
-        RowLayout {
-            OmaButton { objectName: "removeButton"; visible: win.selected>=0; text: qsTr("Remove"); onClicked: confirm.open() }
-            Item { Layout.fillWidth: true }
-            OmaButton { text: qsTr("Cancel"); onClicked: editor.close() }
-            OmaButton {
-                primary: true
-                objectName: "saveButton"
-                text: qsTr("Save")
-                onClicked: {
-                    const code = backend.save(win.section,win.selected,nameField.text,details.text,flag.checked)
-                    if(!code) editor.close()
-                    else error.text = ["",qsTr("Check both fields and the name."),qsTr("Enter an absolute path."),qsTr("Use smb://server/share."),qsTr("Name already taken.")][code]
-                }
-            }
-        }
-    }
-    Sheet {
-        id: confirm
-        objectName: "confirm"
-        Txt { Layout.fillWidth: true; wrapMode: Text.Wrap; text: (win.section===5 ? qsTr("Disconnect") : qsTr("Remove")) + " " + (backend.pages[win.section]?.[win.selected]?.name || "") + " ?" }
-        RowLayout {
-            Item { Layout.fillWidth: true }
-            OmaButton { text: qsTr("Cancel"); onClicked: confirm.close() }
-            OmaButton { primary: true; text: qsTr("Confirm"); onClicked: { confirm.close(); editor.close(); backend.remove(win.section,win.selected) } }
-        }
-    }
-    Sheet {
         id: help
         objectName: "help"
         Txt { text: qsTr("Shortcuts"); font.bold: true; font.pixelSize: 20 }
         Repeater {
-            model: [qsTr("Navigate"),qsTr("Add"),qsTr("Edit first row"),qsTr("Undo"),qsTr("Redo"),qsTr("Quit")]
+            model: [qsTr("Navigate"),qsTr("Refresh"),qsTr("Shortcuts"),qsTr("Save"),qsTr("Quit")]
             delegate: RowLayout {
                 required property int index
                 required property string modelData
                 Txt { Layout.fillWidth: true; text: parent.modelData }
-                Txt { color: win.accent; text: ["1 – 9","Ctrl+N / ␣","Ctrl+E","Ctrl+Z","Ctrl+Shift+Z","Q"][parent.index] }
+                Txt { color: win.accent; text: ["1 – 9","F5","F1","Ctrl+Shift+S","Ctrl+Q"][parent.index] }
             }
         }
         OmaButton { Layout.alignment: Qt.AlignRight; text: qsTr("Close"); onClicked: help.close() }

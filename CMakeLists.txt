@@ -38,3 +38,6 @@ install(TARGETS omasamba RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES share/omasamba.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES share/omasamba.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/omasamba)
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_test(NAME admin COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_SOURCE_DIR}/tests/test_admin.py -v)

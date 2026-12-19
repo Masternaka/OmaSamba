@@ -1,45 +1,43 @@
-![État des services](docs/services.png)
+![Vue d’ensemble](docs/overview.png)
 
-# OmaSamba 0.2
+# OmaSamba 0.3
 
-OmaSamba ouvre la page **Services** (touche **9**). Elle affiche les unités systemd de cet ordinateur. Les autres pages restent des simulations indépendantes.
+Gestion d’un serveur de fichiers Samba autonome sur Omarchy. Les écrans agissent sur la machine locale. Le lancement seul n’installe rien et ne publie aucun dossier.
 
-## Services réels
+## Première configuration
 
-L’état est actualisé à l’ouverture de la page, au retour dans la fenêtre, après une commande et avec **F5**. Une unité active peut être désactivée au démarrage, et inversement. Démarrer, arrêter et redémarrer agissent immédiatement. Activer ou désactiver au démarrage modifie la configuration persistante du service.
+1. Dans **Vue d’ensemble**, installer Samba puis le module d’administration. Le premier bouton demande à pacman d’installer le paquet Samba et ses dépendances. Le second installe le script intégré dans `/usr/local/libexec/omasamba-admin`. Une mise à jour du script nécessite de cliquer à nouveau sur ce bouton.
+2. Dans **Paramètres**, choisir le groupe de travail et initialiser le serveur. Une configuration externe est accessible pour inspection avec **Valider la configuration**. OmaSamba refuse de l’écraser. L’édition est réservée aux fichiers qu’il génère et dont le contenu reste intact.
+3. Dans **Utilisateurs**, saisir un identifiant Linux existant et un mot de passe Samba de 12 caractères minimum. Le module transmet les mots de passe à smbpasswd par l’entrée standard. Il ne crée et ne supprime aucun compte Linux.
+4. Dans **Groupes**, créer au besoin un groupe Linux tel que `smb-studio` et ajouter ses membres. Les opérations de groupe modifient réellement les groupes locaux portant ce préfixe.
+5. Dans **Partages**, sélectionner un sous-dossier existant de /srv, /home, /mnt, /media ou /run/media. Indiquer les lecteurs et les rédacteurs, par exemple `alex, @smb-studio`. L’accès invité est désactivé. Laisser le sous-réseau vide permet la connexion depuis tout réseau joignable sous réserve des contrôles d’accès. **Vérifier les droits** affiche les droits Linux et les ACL sans les modifier.
+6. Dans **Services**, démarrer smb.service et, si souhaité, activer son démarrage automatique. Dans **Paramètres**, la règle UFW facultative vise uniquement TCP 445 pour un sous-réseau IPv4 privé de préfixe /16 ou plus spécifique. Elle ne met pas UFW en marche. Vérifier les autres règles existantes avant toute ouverture.
+7. Depuis un autre poste, tester la lecture puis l’écriture avec les comptes concernés. La validation de la configuration ne garantit pas l’accès réel aux fichiers.
 
-Chaque action demande confirmation avant de passer par systemctl et les autorisations du système. Une interruption peut couper des connexions. Le raccourci d’annulation de la démo ne s’applique pas à ces actions.
+## Maintenance
 
-| Unité | Fonction |
-| --- | --- |
-| smb.service | Serveur de fichiers autonome |
-| nmb.service | Découverte NetBIOS |
-| winbind.service | Comptes de domaine |
-| wsdd.service ou wsdd2.service | Découverte Windows |
-| avahi-daemon.service | Découverte mDNS, également utilisée par d’autres applications |
+**Charger les partages** actualise la liste et affiche la configuration effective. Le sélecteur permet de modifier ou retirer un partage. Retirer un partage conserve les fichiers. Un changement ne ferme pas automatiquement les sessions existantes.
 
-Les unités absentes ou masquées ne proposent aucune commande. Cette version n’installe aucun paquet et ne configure ni les partages ni le pare-feu. Un service actif ne garantit pas qu’un client accède au partage.
+Les changements passent par un fichier temporaire et testparm. Les copies précédentes sont conservées dans `/etc/samba/omasamba-backups`. Le service actif est rechargé après remplacement du fichier. En cas d’échec de cette commande, le module remet le fichier précédent. Dans **Paramètres**, **Valider la configuration** recharge aussi la liste des sauvegardes. La restauration concerne seulement smb.conf. Elle ne restaure ni comptes, ni données, ni règles réseau.
 
-## Démonstration
+**Diagnostic** rassemble la configuration, l’état du serveur, les ports TCP en écoute et l’état UFW lorsque disponible. **Connexions** affiche les sessions et verrous fournis par smbstatus. Déconnecter une IP concerne toutes les sessions associées à cette adresse. **Journal** lit les 150 dernières lignes de smb.service selon les droits et la configuration du journal système. Le suivi actualise les résultats toutes les cinq secondes pendant dix minutes au maximum par autorisation. Quitter la page interrompt le suivi.
 
-![Tableau de bord de démonstration](docs/overview.png)
+Dans **Réseau**, saisir `smb://serveur/partage` sans identifiants. Le montage utilise GVfs et le dialogue GTK de la session utilisateur. Le montage automatique au démarrage, les alertes permanentes, les modifications d’ACL et les mises à niveau du système restent hors de cette version.
 
-Ouvrir **OmaSamba** depuis le lanceur. Dans **Partages**, ajouter un nom unique et un chemin absolu comme `/srv/photos-2026`. Cocher **Lecture et écriture** pour autoriser les modifications dans la simulation. Ouvrir le **Journal** pour retrouver les actions.
-
-Les comptes, groupes et montages distants se modifient de la même manière. La liste des membres est un texte séparé par des virgules. Les chemins et adresses sont des exemples, sans vérification sur disque ou sur le réseau. L’arrêt simulé du serveur ferme les sessions de démonstration. Les paramètres permettent de relancer ce serveur.
+## Raccourcis
 
 | Touche | Action |
 | --- | --- |
-| 1 à 9 | Changer de section |
-| Espace ou Ctrl+N | Ajouter une entrée |
-| Ctrl+E | Modifier la première entrée |
-| Ctrl+Z ou Ctrl+Maj+Z | Annuler ou rétablir une action validée |
-| ? ou Échap | Afficher l’aide ou fermer un dialogue |
-| Q | Quitter et réinitialiser uniquement la démo |
+| 1 à 9 | Changer de page hors des champs de saisie |
+| F5 | Actualiser les services dans l’accueil ou Services |
+| Ctrl+Maj+S | Confirmer la saisie d’un partage hors des champs |
+| Échap | Fermer une confirmation ou quitter un champ |
+| F1 | Afficher les raccourcis |
+| Ctrl+Q | Quitter hors opération en cours |
 
 ## Développement
 
-Sur Arch Linux, prévoir base-devel, cmake, qt6-base, qt6-declarative, qt6-svg et une police système. Le script de test compile aussi le binaire.
+Prévoir CMake, C++20, Qt 6 Base, Declarative, SVG et Python 3. Les fonctions du bureau utilisent Polkit, systemd, xdg-desktop-portal, python-gobject, GTK 4 et gvfs-smb. Les commandes de diagnostic utilisent notamment acl et iproute2. L’interface s’exécute sans privilèges.
 
 ```sh
 bin/test
@@ -47,8 +45,4 @@ cmake --install build --prefix "$HOME/.local"
 omasamba
 ```
 
-La gestion systemd se trouve dans `src/services.cpp`. Le modèle en mémoire se trouve dans `src/backend.cpp`, l’interface dans `src/Main.qml` et les traductions dans `src/i18n`. Les tests Qt couvrent le modèle, les traductions, le thème et les interactions clavier et souris.
-
-## Suite prévue
-
-Lire la configuration Samba et préparer une gestion des partages avec Polkit. Avant toute écriture réelle, prévoir la sauvegarde, la validation de la configuration complète, un test d’accès et la restauration en cas d’échec.
+Pour valider aussi les fichiers de test avec Samba, exécuter `OMASAMBA_TESTPARM=/usr/bin/testparm bin/test -V`. Les essais utilisent des dossiers temporaires et des doubles pour les comptes, le pare-feu et les commandes de service. Ils ne remplacent pas un essai avec deux machines et un serveur actif.

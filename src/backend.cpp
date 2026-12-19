@@ -1,98 +1,154 @@
 #include "backend.h"
-#include <QTime>
-#include <QRegularExpression>
+#include <QJsonDocument>
+#include <QStorageInfo>
+#include <QUrl>
+#include <QtDBus>
 
 namespace {
-QVariantMap row(const QString &name, const QString &detail, bool flag = true) {
-    return {{"name", name}, {"detail", detail}, {"flag", flag}};
+const QString helper = "/usr/local/libexec/omasamba-admin";
+const QString portal = "org.freedesktop.portal.Desktop";
+const QString response = "org.freedesktop.portal.Request";
+QByteArray content(const QString &name) {
+    QFile file(name);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
 }
 }
+
 Backend::Backend(QString systemctl) : serviceManager(std::move(systemctl)) {
-    state.rows[1] = {row("Studio", "/srv/studio"), row("Photos", "/srv/photos", false),
-                     row("Archives", "/srv/archives", false)};
-    state.rows[2] = {row("alex", "Alex Martin"), row("sam", "Sam Roy"), row("nico", "Nico Lee", false)};
-    state.rows[3] = {row("studio", "alex, sam"), row("media", "sam")};
-    state.rows[4] = {row("NAS", "smb://nas.local/media"), row("Laptop", "smb://laptop.local/docs", false)};
-    state.rows[5] = {row("alex", "Studio"), row("sam", "Photos")};
-    record(0, "omarchy.local");
-    past.clear();
-}
-QVariantList Backend::pages() const {
-    QVariantList result;
-    for (const auto &list : state.rows)
-        result.append(QVariant(list));
-    return result;
-}
-void Backend::record(int action, const QString &name) {
-    past.append(state);
-    if (past.size() > 100) past.removeFirst();
-    future.clear();
-    auto event = row(name, QTime::currentTime().toString("HH:mm:ss"));
-    event["action"] = action;
-    state.rows[6].prepend(event);
-    if (state.rows[6].size() > 200) state.rows[6].removeLast();
-}
-void Backend::undo(bool redo) {
-    auto &from = redo ? future : past;
-    if (from.isEmpty()) return;
-    (redo ? past : future).append(state);
-    state = from.takeLast();
-    emit changed();
-}
-void Backend::disconnectRelated(int page, const QString &name) {
-    if (page != 1 && page != 2) return;
-    state.rows[5].removeIf([&](const QVariant &session) {
-        return session.toMap().value(page == 1 ? "detail" : "name").toString() == name;
+    connect(&process,&QProcess::readyReadStandardOutput,this,[this]{
+        if (!watching) return;
+        while(process.canReadLine()) {
+            const auto data=QJsonDocument::fromJson(process.readLine()).toVariant().toMap();
+            if(data.contains("report")) {
+                report=data["report"].toString();
+                emit changed();
+            }
+        }
+    });
+    connect(&process,&QProcess::finished,this,[this](int code,QProcess::ExitStatus status){
+        finish(!code && status==QProcess::NormalExit);
+    });
+    connect(&process,&QProcess::errorOccurred,this,[this](QProcess::ProcessError e){
+        if(e==QProcess::FailedToStart) finish(false);
     });
 }
-int Backend::save(int page, int index, QString name, QString detail, bool flag) {
-    name = name.trimmed();
-    detail = detail.trimmed();
-    if (page < 1 || page > 4 || index < -1 || index >= state.rows[page].size()
-        || name.isEmpty() || (page != 3 && detail.isEmpty()) || name.contains('/') || name.contains(',')) return 1;
-    if (page == 1 && !detail.startsWith('/')) return 2;
-    static const QRegularExpression remote("^smb://[^/@\\s]+/[^/\\s]+");
-    if (page == 4 && !remote.match(detail).hasMatch()) return 3;
-    auto &list = state.rows[page];
-    for (int i = 0; i < list.size(); ++i)
-        if (i != index && !name.compare(list[i].toMap()["name"].toString(), Qt::CaseInsensitive)) return 4;
-    record(index < 0 ? 1 : 2, name);
-    if (index < 0) {
-        list.append(row(name, detail, flag));
-    } else {
-        const auto old = list[index].toMap()["name"].toString();
-        if (old != name || (page == 2 && !flag)) disconnectRelated(page, old);
-        if (page == 2 && old != name) updateGroups(old, name);
-        list[index] = row(name, detail, flag);
-    }
-    emit changed();
-    return 0;
+bool Backend::installed() const { return QFileInfo("/usr/bin/smbd").isExecutable(); }
+bool Backend::configured() const { return QFileInfo::exists("/etc/samba/smb.conf"); }
+bool Backend::ready() const {
+    const QFileInfo file(helper);
+    return file.isFile() && !file.isSymLink() && file.ownerId()==0 && file.isExecutable()
+        && !(file.permissions() & (QFile::WriteGroup|QFile::WriteOther))
+        && content(helper)==content(":/admin.py");
 }
-void Backend::updateGroups(const QString &old, const QString &replacement) {
-    for (auto &group : state.rows[3]) {
-        auto data = group.toMap();
-        QStringList members;
-        for (const auto &part : data["detail"].toString().split(',')) {
-            auto member = part.trimmed();
-            if (member == old) member = replacement;
-            if (!member.isEmpty()) members.append(member);
+QString Backend::storage() const {
+    return QLocale().formattedDataSize(QStorageInfo::root().bytesAvailable());
+}
+void Backend::clear() {
+    if(busy()) return;
+    report.clear();
+    failed=false;
+    emit changed();
+}
+void Backend::reject(QString error) {
+    failed=true;
+    report=error;
+    emit changed();
+}
+void Backend::stopWatch() {
+    if(watching) process.closeWriteChannel();
+}
+void Backend::finish(bool ok) {
+    const bool streamed=watching;
+    watching=false;
+    const auto out=process.readAllStandardOutput();
+    const auto err=process.readAllStandardError().trimmed();
+    failed=!ok;
+    if(!ok) {
+        report=err.isEmpty() ? (out.isEmpty()?process.errorString():QString::fromUtf8(out)) : QString::fromUtf8(err);
+    } else if(streamed) {
+        if(report.isEmpty()) report=tr("Done");
+    } else if(json) {
+        const auto data=QJsonDocument::fromJson(out).toVariant().toMap();
+        if(!data.contains("report")) {
+            failed=true;
+            report=tr("Invalid response");
+        } else {
+            report=data["report"].toString();
+            if(data.contains("model")) {
+                model=data["model"].toMap();
+                backups=data["backups"].toStringList();
+            }
         }
-        data["detail"] = members.join(", ");
-        group = data;
+    } else report=QString::fromUtf8(out);
+    if(!failed && report.isEmpty()) report=tr("Done");
+    lock.reset();
+    emit changed();
+    if(!failed) emit completed();
+}
+void Backend::launch(QString program, QStringList arguments, QByteArray payload) {
+    lock=std::make_unique<QEventLoopLocker>();
+    emit changed();
+    process.start(program,arguments);
+    if(!payload.isEmpty()) process.write(payload);
+    if(!watching) process.closeWriteChannel();
+}
+void Backend::run(QString op, QVariantMap request) {
+    if(busy()) return;
+    clear();
+    json=false;
+    if(op=="groups") return launch("/usr/bin/getent",{"group"});
+    if(op=="mounts") return launch("/usr/bin/gio",{"mount","-l"});
+    if(op=="open" || op=="unmount" || op=="mount") {
+        const auto uri=QUrl(request["uri"].toString(),QUrl::StrictMode);
+        if(!uri.isValid() || uri.scheme()!="smb" || uri.host().isEmpty() ||
+           !uri.userInfo().isEmpty() || uri.path().size()<2 || uri.hasQuery() || uri.hasFragment())
+            return reject(tr("Use smb://server/share."));
+        const auto url=uri.toString(QUrl::FullyEncoded);
+        if(op=="mount") return launch("/usr/bin/python3",{"-I","-c",QString::fromUtf8(content(":/mount.py")),url});
+        return launch("/usr/bin/gio",op=="open" ? QStringList{"open",url} : QStringList{"mount","-u",url});
     }
+    QStringList args;
+    QByteArray payload;
+    if(op=="install") {
+        args={"/usr/bin/pacman","-S","--needed","--noconfirm","samba"};
+    } else if(op=="helper") {
+        if(installer.isOpen()) installer.remove();
+        const auto bytes=content(":/admin.py");
+        if(bytes.isEmpty() || !installer.open() || installer.write(bytes)!=bytes.size() || !installer.flush())
+            return reject(tr("Cannot prepare helper"));
+        args={"/usr/bin/install","-DT","-m","0755",installer.fileName(),helper};
+    } else {
+        if(!ready()) return reject(tr("Install the admin helper first."));
+        args={helper,op};
+        request["op"]=op;
+        payload=QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact);
+        if(payload.size()>65536) return reject(tr("Request too large"));
+        payload.append('\n');
+        watching=op=="watch-sessions" || op=="watch-logs";
+        json=true;
+    }
+    QProcess::startDetached("/usr/share/omarchy/bin/omarchy-shell",{"-q","omarchy.polkit","expect",
+        args.join(' '),"OmaSamba · "+op});
+    args.prepend("--disable-internal-agent");
+    launch("/usr/bin/pkexec",args,payload);
 }
-void Backend::remove(int page, int index) {
-    if (page < 1 || page > 5 || index < 0 || index >= state.rows[page].size()) return;
-    const auto name = state.rows[page][index].toMap()["name"].toString();
-    record(page == 5 ? 4 : 3, name);
-    disconnectRelated(page, name);
-    if (page == 2) updateGroups(name, {});
-    state.rows[page].removeAt(index);
-    emit changed();
+
+void Backend::choose() {
+    auto bus=QDBusConnection::sessionBus();
+    auto msg=QDBusMessage::createMethodCall(portal,"/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.FileChooser","OpenFile");
+    msg << QString() << tr("Choose a folder") << QVariantMap{{"directory",true}};
+    auto *watcher=new QDBusPendingCallWatcher(bus.asyncCall(msg),this);
+    connect(watcher,&QDBusPendingCallWatcher::finished,this,[this,bus](QDBusPendingCallWatcher *call) mutable {
+        QDBusPendingReply<QDBusObjectPath> reply=*call;
+        call->deleteLater();
+        if(reply.isError()) return reject(reply.error().message());
+        if(!bus.connect(portal,reply.value().path(),response,"Response",this,SLOT(chosen(uint,QVariantMap))))
+            reject(bus.lastError().message());
+    });
 }
-void Backend::toggleServer() {
-    record(state.running ? 5 : 6, "omarchy.local");
-    state.running = !state.running;
-    if (!state.running) state.rows[5].clear();
-    emit changed();
+void Backend::chosen(uint code,QVariantMap results) {
+    if(code) return;
+    const auto uris=results.value("uris").toStringList();
+    if(!uris.isEmpty()) emit folderChosen(QUrl(uris.first()).toLocalFile());
 }

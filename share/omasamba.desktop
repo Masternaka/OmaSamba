@@ -1,10 +1,10 @@
 [Desktop Entry]
 Type=Application
 Name=OmaSamba
-Comment=Manage Samba services and simulate shares
-Comment[fr]=Gérer les services Samba et simuler des partages
-Comment[da]=Administrer Samba-tjenester og simulér delinger
-Comment[ar]=إدارة خدمات سامبا ومحاكاة المشاركات
+Comment=Manage Samba shares and services
+Comment[fr]=Gérer les partages et services Samba
+Comment[da]=Administrer Samba-tjenester og delinger
+Comment[ar]=إدارة خدمات سامبا والمشاركات
 Exec=omasamba
 Icon=omasamba
 Terminal=false

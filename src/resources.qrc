@@ -1,5 +1,7 @@
 <RCC>
     <qresource prefix="/">
+        <file alias="admin.py">../helper/admin.py</file>
+        <file alias="mount.py">../helper/mount.py</file>
         <file alias="Main.qml">Main.qml</file>
         <file alias="omasamba.svg">../share/omasamba.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>
