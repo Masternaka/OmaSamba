@@ -100,5 +100,20 @@
   "Mount": "Monter",
   "Monitor for 10 minutes": "Suivre pendant 10 minutes",
   "Stop monitoring": "Arrêter le suivi",
-  "Check the required fields before continuing.": "Vérifie les champs obligatoires avant de continuer."
+  "Check the required fields before continuing.": "Vérifie les champs obligatoires avant de continuer.",
+  "Account or @group": "Compte ou @groupe",
+  "Remove ACL entry": "Retirer l’entrée ACL",
+  "Only the selected directory changes. Its contents and Samba rules stay unchanged.": "Seul le dossier sélectionné est modifié. Les fichiers, sous-dossiers et règles Samba restent inchangés.",
+  "View ACL": "Afficher les ACL",
+  "Apply ACL": "Appliquer les droits",
+  "Undo last ACL edit": "Annuler la dernière modification",
+  "Mount at login": "Montage à la connexion",
+  "Mount once to save credentials in the desktop keyring. Only the address is saved here.": "Monte d’abord le partage pour enregistrer les identifiants dans le trousseau du bureau. Seule l’adresse est enregistrée ici.",
+  "Add at login": "Ajouter à la connexion",
+  "Remove from login": "Retirer du démarrage",
+  "At login": "À la connexion",
+  "Background alerts": "Alertes en arrière-plan",
+  "Notify when SMB stops, fails or recovers, or a login mount disconnects.": "Signaler l’arrêt, l’échec ou la reprise de SMB et la déconnexion des montages automatiques.",
+  "Enable alerts": "Activer les alertes",
+  "Disable alerts": "Désactiver les alertes"
 }

@@ -100,5 +100,20 @@
   "Mount": "Mount",
   "Monitor for 10 minutes": "Monitor for 10 minutes",
   "Stop monitoring": "Stop monitoring",
-  "Check the required fields before continuing.": "Check the required fields before continuing."
+  "Check the required fields before continuing.": "Check the required fields before continuing.",
+  "Account or @group": "Account or @group",
+  "Remove ACL entry": "Remove ACL entry",
+  "Only the selected directory changes. Its contents and Samba rules stay unchanged.": "Only the selected directory changes. Its contents and Samba rules stay unchanged.",
+  "View ACL": "View ACL",
+  "Apply ACL": "Apply ACL",
+  "Undo last ACL edit": "Undo last ACL edit",
+  "Mount at login": "Mount at login",
+  "Mount once to save credentials in the desktop keyring. Only the address is saved here.": "Mount once to save credentials in the desktop keyring. Only the address is saved here.",
+  "Add at login": "Add at login",
+  "Remove from login": "Remove from login",
+  "At login": "At login",
+  "Background alerts": "Background alerts",
+  "Notify when SMB stops, fails or recovers, or a login mount disconnects.": "Notify when SMB stops, fails or recovers, or a login mount disconnects.",
+  "Enable alerts": "Enable alerts",
+  "Disable alerts": "Disable alerts"
 }

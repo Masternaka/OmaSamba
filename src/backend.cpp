@@ -74,6 +74,7 @@ void Backend::finish(bool ok) {
             report=tr("Invalid response");
         } else {
             report=data["report"].toString();
+            if(data.contains("profiles")) session=data;
             if(data.contains("model")) {
                 model=data["model"].toMap();
                 backups=data["backups"].toStringList();
@@ -96,14 +97,22 @@ void Backend::run(QString op, QVariantMap request) {
     if(busy()) return;
     clear();
     json=false;
+    if(op.startsWith("acl-")) {
+        request["op"]=op;
+        return launch("/usr/bin/python3",{"-I","-c",QString::fromUtf8(content(":/access.py"))},
+                      QJsonDocument::fromVariant(request).toJson());
+    }
+    if(op=="session-status" || op=="alerts-on" || op=="alerts-off")
+        return sessionRequest(op,{});
     if(op=="groups") return launch("/usr/bin/getent",{"group"});
     if(op=="mounts") return launch("/usr/bin/gio",{"mount","-l"});
-    if(op=="open" || op=="unmount" || op=="mount") {
+    if(op=="open" || op=="unmount" || op=="mount" || op=="login-add" || op=="login-drop") {
         const auto uri=QUrl(request["uri"].toString(),QUrl::StrictMode);
         if(!uri.isValid() || uri.scheme()!="smb" || uri.host().isEmpty() ||
            !uri.userInfo().isEmpty() || uri.path().size()<2 || uri.hasQuery() || uri.hasFragment())
             return reject(tr("Use smb://server/share."));
         const auto url=uri.toString(QUrl::FullyEncoded);
+        if(op.startsWith("login-")) return sessionRequest(op,url);
         if(op=="mount") return launch("/usr/bin/python3",{"-I","-c",QString::fromUtf8(content(":/mount.py")),url});
         return launch("/usr/bin/gio",op=="open" ? QStringList{"open",url} : QStringList{"mount","-u",url});
     }
@@ -133,6 +142,13 @@ void Backend::run(QString op, QVariantMap request) {
     launch("/usr/bin/pkexec",args,payload);
 }
 
+void Backend::sessionRequest(const QString &op, const QString &uri) {
+    json=true;
+    const QVariantMap request{{"op",op},{"uri",uri}};
+    launch("/usr/bin/python3",{"-I","-c",QString::fromUtf8(content(":/session.py"))},
+           QJsonDocument::fromVariant(request).toJson());
+}
+
 void Backend::choose() {
     auto bus=QDBusConnection::sessionBus();
     auto msg=QDBusMessage::createMethodCall(portal,"/org/freedesktop/portal/desktop",
@@ -151,4 +167,22 @@ void Backend::chosen(uint code,QVariantMap results) {
     if(code) return;
     const auto uris=results.value("uris").toStringList();
     if(!uris.isEmpty()) emit folderChosen(QUrl(uris.first()).toLocalFile());
+}
+
+void Backend::refreshSession() {
+    auto *probe = new QProcess(this);
+    connect(probe,&QProcess::finished,this,[this,probe](int status){
+        const auto data=QJsonDocument::fromJson(probe->readAllStandardOutput()).toVariant().toMap();
+        if(!busy() && status==0 && data.contains("profiles")) {
+            session=data;
+            emit changed();
+        }
+        probe->deleteLater();
+    });
+    connect(probe,&QProcess::errorOccurred,probe,[probe](QProcess::ProcessError err){
+        if(err==QProcess::FailedToStart) probe->deleteLater();
+    });
+    probe->start("/usr/bin/python3",{"-I","-c",QString::fromUtf8(content(":/session.py"))});
+    probe->write("{\"op\":\"session-status\"}");
+    probe->closeWriteChannel();
 }

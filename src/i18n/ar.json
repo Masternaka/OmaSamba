@@ -100,5 +100,20 @@
   "Mount": "تركيب",
   "Monitor for 10 minutes": "متابعة لمدة 10 دقائق",
   "Stop monitoring": "إيقاف المتابعة",
-  "Check the required fields before continuing.": "تحقق من الحقول المطلوبة."
+  "Check the required fields before continuing.": "تحقق من الحقول المطلوبة.",
+  "Account or @group": "حساب أو مجموعة",
+  "Remove ACL entry": "إزالة الإذن",
+  "Only the selected directory changes. Its contents and Samba rules stay unchanged.": "يتغير المجلد المحدد فقط دون محتوياته أو قواعد سامبا.",
+  "View ACL": "عرض الأذونات",
+  "Apply ACL": "تطبيق الأذونات",
+  "Undo last ACL edit": "تراجع عن آخر تعديل",
+  "Mount at login": "التركيب عند الدخول",
+  "Mount once to save credentials in the desktop keyring. Only the address is saved here.": "ركّب المشاركة أولاً لحفظ البيانات في حلقة المفاتيح. يُحفظ العنوان فقط هنا.",
+  "Add at login": "إضافة عند الدخول",
+  "Remove from login": "إزالة من بدء التشغيل",
+  "At login": "عند الدخول",
+  "Background alerts": "تنبيهات الخلفية",
+  "Notify when SMB stops, fails or recovers, or a login mount disconnects.": "تنبيهات توقف الخدمة وفشلها وعودتها أو انقطاع مشاركة تلقائية.",
+  "Enable alerts": "تشغيل التنبيهات",
+  "Disable alerts": "إيقاف التنبيهات"
 }

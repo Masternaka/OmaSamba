@@ -1,6 +1,6 @@
 ![Vue d’ensemble](docs/overview.png)
 
-# OmaSamba 0.3
+# OmaSamba 0.4
 
 Gestion d’un serveur de fichiers Samba autonome sur Omarchy. Les écrans agissent sur la machine locale. Le lancement seul n’installe rien et ne publie aucun dossier.
 
@@ -22,7 +22,24 @@ Les changements passent par un fichier temporaire et testparm. Les copies préc�
 
 **Diagnostic** rassemble la configuration, l’état du serveur, les ports TCP en écoute et l’état UFW lorsque disponible. **Connexions** affiche les sessions et verrous fournis par smbstatus. Déconnecter une IP concerne toutes les sessions associées à cette adresse. **Journal** lit les 150 dernières lignes de smb.service selon les droits et la configuration du journal système. Le suivi actualise les résultats toutes les cinq secondes pendant dix minutes au maximum par autorisation. Quitter la page interrompt le suivi.
 
-Dans **Réseau**, saisir `smb://serveur/partage` sans identifiants. Le montage utilise GVfs et le dialogue GTK de la session utilisateur. Le montage automatique au démarrage, les alertes permanentes, les modifications d’ACL et les mises à niveau du système restent hors de cette version.
+Dans **Réseau**, saisir `smb://serveur/partage` sans identifiants. Le montage utilise GVfs et le dialogue GTK de la session utilisateur.
+
+## Montage à la connexion
+
+Dans **Réseau**, monter d’abord le partage manuellement avec **Monter**. Si le bureau le propose, enregistrer les identifiants dans le trousseau. Sélectionner **Ajouter à la connexion** pour enregistrer l’adresse SMB dans `~/.config/omasamba/mounts.json`. Le fichier ne contient aucun mot de passe. Les adresses avec identifiants sont refusées.
+
+Le service utilisateur `omasamba-mounts.service` essaie les adresses au début de la session graphique et réessaie les échecs après 12 secondes. L’accès dépend de la disponibilité du réseau, du trousseau et du serveur. Pour oublier une adresse, cliquer dessus puis sur **Retirer du démarrage**. Cette action conserve le montage courant. Retirer la dernière adresse désactive le service.
+
+## Alertes en arrière-plan
+
+Dans **Journal**, **Activer les alertes** démarre le service utilisateur `omasamba-alerts.service` pour cette session et les suivantes. Il suit les changements d’état de smb.service et les démontages des partages enregistrés via GVfs, même après fermeture de la fenêtre. Les notifications ne contiennent aucun identifiant ou chemin. Il ne teste pas en continu la joignabilité du NAS et ne lit pas les journaux privilégiés. **Désactiver les alertes** arrête aussi le service courant.
+
+## ACL Linux
+
+Ouvrir **Partages → ACL Linux** et sélectionner un dossier dont on est propriétaire. L’application n’élève pas les privilèges pour cette opération. Utiliser un compte local ou un groupe précédé de `@`. **Lecture seule** applique `r-x`, **Lecture et écriture** applique `rwx` et **Retirer l’entrée ACL** supprime la règle nominative. Retirer une entrée ne garantit pas le refus d’accès si d’autres droits restent applicables.
+
+Seule l’ACL d’accès du dossier change. Les fichiers existants, les sous-dossiers, les ACL par défaut et les règles Samba ne changent pas. Le module refuse les liens symboliques, les changements qui élargiraient les droits effectifs d’autres entrées et les modifications des entrées de base. La dernière ACL est conservée dans `~/.local/state/omasamba/acl`. L’annulation est refusée si le dossier a changé depuis, par exemple après la création d’un fichier.
+
 
 ## Raccourcis
 
@@ -30,6 +47,7 @@ Dans **Réseau**, saisir `smb://serveur/partage` sans identifiants. Le montage u
 | --- | --- |
 | 1 à 9 | Changer de page hors des champs de saisie |
 | F5 | Actualiser les services dans l’accueil ou Services |
+| Ctrl+L | Ouvrir les ACL Linux |
 | Ctrl+Maj+S | Confirmer la saisie d’un partage hors des champs |
 | Échap | Fermer une confirmation ou quitter un champ |
 | F1 | Afficher les raccourcis |
@@ -37,7 +55,7 @@ Dans **Réseau**, saisir `smb://serveur/partage` sans identifiants. Le montage u
 
 ## Développement
 
-Prévoir CMake, C++20, Qt 6 Base, Declarative, SVG et Python 3. Les fonctions du bureau utilisent Polkit, systemd, xdg-desktop-portal, python-gobject, GTK 4 et gvfs-smb. Les commandes de diagnostic utilisent notamment acl et iproute2. L’interface s’exécute sans privilèges.
+Prévoir CMake, C++20, Qt 6 Base, Declarative, SVG et Python 3. Les fonctions du bureau utilisent Polkit, systemd, xdg-desktop-portal, python-gobject, GTK 4 et gvfs-smb. Les commandes de diagnostic utilisent notamment acl et iproute2. Les notifications utilisent notify-send fourni par libnotify. Les deux unités systemd utilisateur sont désactivées par défaut. L’interface s’exécute sans privilèges.
 
 ```sh
 bin/test

@@ -486,6 +486,17 @@ private slots:
         QVERIFY(!backend.busy());
         QTest::keyClick(window, Qt::Key_5);
         QTRY_VERIFY(item(window->contentItem(),"remote"));
+        QTest::keyClick(window,Qt::Key_L,Qt::ControlModifier);
+        QTRY_VERIFY(window->property("aclMode").toBool());
+        auto *folder=item(window->contentItem(),"aclFolder");
+        QVERIFY(folder);
+        folder->setProperty("text",dir.path());
+        auto *show=item(window->contentItem(),"cmd-acl-show");
+        QVERIFY(show);
+        QTest::qWait(100);
+        QTest::mouseClick(window,Qt::LeftButton,{},show->mapToScene(show->boundingRect().center()).toPoint());
+        QTRY_VERIFY(backend.property("report").toString().contains("user::"));
+        QVERIFY(!backend.property("failed").toBool());
         auto *help = window->findChild<QObject *>("help");
         QTest::keyClick(window, Qt::Key_F1);
         QTRY_VERIFY(help->property("opened").toBool());

@@ -14,6 +14,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString report MEMBER report NOTIFY changed)
     Q_PROPERTY(QString storage READ storage NOTIFY changed)
     Q_PROPERTY(QVariantMap model MEMBER model NOTIFY changed)
+    Q_PROPERTY(QVariantMap session MEMBER session NOTIFY changed)
     Q_PROPERTY(QStringList backups MEMBER backups NOTIFY changed)
 public:
     explicit Backend(QString systemctl = "/usr/bin/systemctl");
@@ -26,6 +27,7 @@ public:
     Q_INVOKABLE void run(QString op, QVariantMap request);
     Q_INVOKABLE void clear();
     Q_INVOKABLE void stopWatch();
+    Q_INVOKABLE void refreshSession();
     Q_INVOKABLE void choose();
 signals:
     void changed();
@@ -34,6 +36,7 @@ signals:
 private slots:
     void chosen(uint code, QVariantMap results);
 private:
+    void sessionRequest(const QString &op, const QString &uri);
     void finish(bool ok);
     void reject(QString error);
     void launch(QString program, QStringList arguments, QByteArray payload = {});
@@ -45,6 +48,6 @@ private:
     bool failed = false;
     bool json = false;
     QString report;
-    QVariantMap model;
+    QVariantMap model, session;
     QStringList backups;
 };

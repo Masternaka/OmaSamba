@@ -27,6 +27,7 @@ ApplicationWindow {
     readonly property color line: Qt.alpha(theme.foreground,0.14)
     readonly property color muted: Qt.alpha(theme.foreground,0.72)
     readonly property color accent: theme.light ? Qt.darker(theme.accent,1.4) : theme.accent
+    property bool aclMode: false
     property string pending: ""
     property string caption: ""
     property var original: null
@@ -43,7 +44,9 @@ ApplicationWindow {
         if (["group","join","leave"].includes(op)) valid=valid && groupName.text.startsWith("smb-")
         if (op==="disconnect") valid=ip.text.trim()
         if (op==="allow" || op==="revoke") valid=firewall.text.trim()
-        if (op==="unmount") valid=uri.text.startsWith("smb://")
+        if (op==="acl-edit") valid=folder.text.startsWith("/") && principal.text.trim()
+        if (op==="acl-undo") valid=folder.text.startsWith("/")
+        if (["login-add","login-drop","unmount"].includes(op)) valid=uri.text.startsWith("smb://")
         if (op==="init" || op==="workgroup") valid=workgroup.text.trim()
         if (!valid) { invalid.open(); return }
         pending=op
@@ -61,11 +64,15 @@ ApplicationWindow {
             req.network=subnet.text
             req.original=original
         }
-        if(op==="permissions") req.path=folder.text
+        if(op==="permissions" || op.startsWith("acl-")) req.path=folder.text
+        if(op==="acl-edit") {
+            req.principal=principal.text
+            req.mode=["r-x","rwx","remove"][aclModeBox.currentIndex]
+        }
         if(["create","password","enable","disable","delete","join","leave"].includes(op)) req.user=login.text
         if(["create","password"].includes(op)) req.password=secret.text
         if(["group","join","leave"].includes(op)) req.group=groupName.text
-        if(["open","unmount","mount"].includes(op)) req.uri=uri.text
+        if(["open","unmount","mount","login-add","login-drop"].includes(op)) req.uri=uri.text
         if(["init","workgroup"].includes(op)) req.workgroup=workgroup.text
         if(["allow","revoke"].includes(op)) req.network=firewall.text
         if(op==="restore") req.backup=archive.currentText
@@ -83,12 +90,16 @@ ApplicationWindow {
         hiddenShare.checked=!!row?.hidden
     }
     onClosing: backend.stopWatch()
-    Shortcut { sequence: "Ctrl+Shift+S"; enabled: win.free && win.page===1; onActivated: win.ask(win.original?"edit":"add",qsTr("Save")) }
+    Shortcut { sequence: "Ctrl+L"; enabled: win.free; onActivated: { win.page=1; win.aclMode=true } }
+    Shortcut { sequence: "Ctrl+Shift+S"; enabled: win.free && win.page===1 && !win.aclMode; onActivated: win.ask(win.original?"edit":"add",qsTr("Save")) }
     onPageChanged: {
         backend.stopWatch()
         backend.clear()
         secret.clear()
         win.contentItem.forceActiveFocus()
+        const scroll = form.contentItem as Flickable
+        if (scroll) scroll.contentY=0
+        if(win.page===4 || win.page===6) backend.refreshSession()
     }
     Connections {
         target: backend
@@ -154,7 +165,10 @@ ApplicationWindow {
                     case "group": case "join": case "leave": return groupName.text+"  "+login.text
                     case "disconnect": return ip.text
                     case "allow": case "revoke": return "UFW   TCP/445   "+firewall.text
-                    case "unmount": return uri.text
+                    case "alerts-on": case "alerts-off": return "omasamba-alerts.service"
+                    case "acl-edit": return folder.text+"\n"+principal.text+"   ·   "+aclModeBox.currentText
+                    case "acl-undo": return folder.text
+                    case "login-add": case "login-drop": case "unmount": return uri.text
                     default: return login.text
                 }
             }
@@ -426,7 +440,7 @@ ApplicationWindow {
                                 Cmd { text: qsTr("Validate configuration"); op: "inspect"; direct: true }
                             }
                         }
-                        Note { visible: !backend.ready && win.page!==0 && win.page!==4; color: win.accent; text: qsTr("Install the admin helper first.") }
+                        Note { visible: !backend.ready && win.page!==0 && win.page!==4 && win.page!==6 && !(win.page===1 && win.aclMode); color: win.accent; text: qsTr("Install the admin helper first.") }
                         ColumnLayout {
                             Layout.fillWidth: true
                             visible: win.page===1
@@ -439,24 +453,51 @@ ApplicationWindow {
                                     onActivated: win.selectShare(currentIndex===0 ? null : win.shares[currentIndex-1])
                                 }
                             }
-                            Field { id: shareName; placeholderText: qsTr("Name") }
                             RowLayout {
-                                Field { id: folder; placeholderText: qsTr("Folder (/srv/data)") }
+                                OmaButton { text: qsTr("Shares"); primary: !win.aclMode; onClicked: win.aclMode=false }
+                                OmaButton { text: "ACL Linux"; primary: win.aclMode; onClicked: win.aclMode=true }
+                            }
+                            Field { visible: !win.aclMode; id: shareName; placeholderText: qsTr("Name") }
+                            RowLayout {
+                                Field { id: folder; objectName:"aclFolder"; placeholderText: qsTr("Folder (/srv/data)") }
                                 OmaButton { text: qsTr("Browse"); onClicked: backend.choose() }
                             }
-                            Note { text: qsTr("Enter existing accounts or @GROUP, separated by commas. Linux permissions still apply.") }
                             RowLayout {
-                                Field { id: readers; placeholderText: qsTr("Read only") }
-                                Field { id: writers; placeholderText: qsTr("Read / write") }
+                                visible: win.aclMode
+                                Field { id: principal; placeholderText: qsTr("Account or @group") }
+                                ComboBox {
+                                    id: aclModeBox
+                                    Layout.preferredWidth: 205
+                                    model: [qsTr("Read only"),qsTr("Read / write"),qsTr("Remove ACL entry")]
+                                }
                             }
-                            RowLayout {
-                                Field { id: subnet; placeholderText: qsTr("Private subnet (optional)") }
-                                CheckBox { id: hiddenShare; text: qsTr("Hidden") }
+                            Note {
+                                visible: win.aclMode
+                                text: qsTr("Only the selected directory changes. Its contents and Samba rules stay unchanged.")
                             }
                             Actions {
-                                Cmd { primary:true; text: qsTr("Save"); op: win.original?"edit":"add" }
-                                Cmd { text: qsTr("Check permissions"); op:"permissions"; direct:true }
-                                Cmd { visible: !!win.original; text: qsTr("Remove"); op:"remove" }
+                                visible: win.aclMode
+                                Cmd { op:"acl-show"; direct:true; text:qsTr("View ACL") }
+                                Cmd { op:"acl-edit"; primary:true; text:qsTr("Apply ACL") }
+                                Cmd { op:"acl-undo"; text:qsTr("Undo last ACL edit") }
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                visible: !win.aclMode
+                                Note { text: qsTr("Enter existing accounts or @GROUP, separated by commas. Linux permissions still apply.") }
+                                RowLayout {
+                                    Field { id: readers; placeholderText: qsTr("Read only") }
+                                    Field { id: writers; placeholderText: qsTr("Read / write") }
+                                }
+                                RowLayout {
+                                    Field { id: subnet; placeholderText: qsTr("Private subnet (optional)") }
+                                    CheckBox { id: hiddenShare; text: qsTr("Hidden") }
+                                }
+                                Actions {
+                                    Cmd { primary:true; text: qsTr("Save"); op: win.original?"edit":"add" }
+                                    Cmd { text: qsTr("Check permissions"); op:"permissions"; direct:true }
+                                    Cmd { visible: !!win.original; text: qsTr("Remove"); op:"remove" }
+                                }
                             }
                         }
                         Note { visible: win.page===2; text: qsTr("Use an existing Linux login and a password of at least 12 characters.") }
@@ -487,6 +528,31 @@ ApplicationWindow {
                             Cmd { text: qsTr("Mounts"); op:"mounts"; direct:true }
                             Cmd { text: qsTr("Unmount"); op:"unmount" }
                         }
+                        ColumnLayout {
+                            visible: win.page===4
+                            Layout.fillWidth: true
+                            spacing: 12
+                            Rectangle { Layout.fillWidth:true; implicitHeight:1; color:win.line }
+                            RowLayout {
+                                Txt { Layout.fillWidth:true; font.bold:true; text:qsTr("Mount at login") }
+                                Cmd { op:"session-status"; direct:true; text:qsTr("Refresh") }
+                            }
+                            Note { text:qsTr("Mount once to save credentials in the desktop keyring. Only the address is saved here.") }
+                            Actions {
+                                Cmd { text:qsTr("Add at login"); op:"login-add" }
+                                Cmd { text:qsTr("Remove from login"); op:"login-drop" }
+                            }
+                            Note { visible: backend.session.login!==undefined; text:qsTr("At login")+"   ·   "+(backend.session.login==="enabled"?qsTr("Enabled"):backend.session.login==="unknown"?"—":qsTr("Disabled")) }
+                            Repeater {
+                                model: backend.session.profiles || []
+                                delegate: OmaButton {
+                                    required property string modelData
+                                    Layout.fillWidth: true
+                                    text: modelData
+                                    onClicked: uri.text=modelData
+                                }
+                            }
+                        }
                         RowLayout {
                             visible: win.page===5
                             Cmd { text: qsTr("Sessions and locks"); op:"sessions"; direct:true; primary:true }
@@ -502,6 +568,20 @@ ApplicationWindow {
                             text: qsTr("Monitor for 10 minutes")
                             op: win.page===5 ? "watch-sessions" : "watch-logs"
                             direct: true
+                        }
+                        ColumnLayout {
+                            visible: win.page===6 && !backend.watching
+                            Layout.fillWidth: true
+                            spacing: 10
+                            Rectangle { Layout.fillWidth:true; implicitHeight:1; color:win.line }
+                            Txt { font.bold:true; text:qsTr("Background alerts") }
+                            Note { text:qsTr("Notify when SMB stops, fails or recovers, or a login mount disconnects.") }
+                            Note { visible: backend.session.alerts!==undefined; text: (backend.session.alerts==="active"?qsTr("Running"):backend.session.alerts==="failed"?qsTr("Failed"):backend.session.alerts==="unknown"?"—":qsTr("Stopped"))+"   ·   "+qsTr("At login")+"   "+(backend.session.enabled==="enabled"?qsTr("Enabled"):backend.session.enabled==="unknown"?"—":qsTr("Disabled")) }
+                            Actions {
+                                Cmd { op:"alerts-on"; text:qsTr("Enable alerts") }
+                                Cmd { op:"alerts-off"; text:qsTr("Disable alerts") }
+                                Cmd { op:"session-status"; direct:true; text:qsTr("Refresh") }
+                            }
                         }
                         ColumnLayout {
                             Layout.fillWidth:true
@@ -538,7 +618,7 @@ ApplicationWindow {
                 ScrollView {
                     visible: win.page!==8 && backend.report.length>0
                     Layout.fillWidth:true
-                    Layout.preferredHeight: win.page===5 || win.page===6 ? win.height*0.43 : win.height*0.24
+                    Layout.preferredHeight: win.page===5 || (win.page===6 && backend.watching) ? win.height*0.43 : win.height*0.24
                     TextArea {
                         text: backend.report
                         readOnly:true
@@ -573,12 +653,12 @@ ApplicationWindow {
         objectName: "help"
         Txt { text: qsTr("Shortcuts"); font.bold: true; font.pixelSize: 20 }
         Repeater {
-            model: [qsTr("Navigate"),qsTr("Refresh"),qsTr("Shortcuts"),qsTr("Save"),qsTr("Quit")]
+            model: [qsTr("Navigate"),qsTr("Refresh"),qsTr("Shortcuts"),"ACL Linux",qsTr("Save"),qsTr("Quit")]
             delegate: RowLayout {
                 required property int index
                 required property string modelData
                 Txt { Layout.fillWidth: true; text: parent.modelData }
-                Txt { color: win.accent; text: ["1 – 9","F5","F1","Ctrl+Shift+S","Ctrl+Q"][parent.index] }
+                Txt { color: win.accent; text: ["1 – 9","F5","F1","Ctrl+L","Ctrl+Shift+S","Ctrl+Q"][parent.index] }
             }
         }
         OmaButton { Layout.alignment: Qt.AlignRight; text: qsTr("Close"); onClicked: help.close() }

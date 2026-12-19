@@ -100,5 +100,20 @@
   "Mount": "Montér",
   "Monitor for 10 minutes": "Overvåg i 10 minutter",
   "Stop monitoring": "Stop overvågning",
-  "Check the required fields before continuing.": "Kontrollér de obligatoriske felter."
+  "Check the required fields before continuing.": "Kontrollér de obligatoriske felter.",
+  "Account or @group": "Konto eller @gruppe",
+  "Remove ACL entry": "Fjern ACL-post",
+  "Only the selected directory changes. Its contents and Samba rules stay unchanged.": "Kun denne mappe ændres. Indhold og Samba-regler bevares.",
+  "View ACL": "Vis ACL",
+  "Apply ACL": "Anvend ACL",
+  "Undo last ACL edit": "Fortryd sidste ændring",
+  "Mount at login": "Montér ved login",
+  "Mount once to save credentials in the desktop keyring. Only the address is saved here.": "Montér først og gem login i nøgleringen. Kun adressen gemmes her.",
+  "Add at login": "Tilføj ved login",
+  "Remove from login": "Fjern fra login",
+  "At login": "Ved login",
+  "Background alerts": "Baggrundsalarmer",
+  "Notify when SMB stops, fails or recovers, or a login mount disconnects.": "Giv besked ved stop, fejl og genstart af SMB eller ved afbrudte monteringer.",
+  "Enable alerts": "Aktivér alarmer",
+  "Disable alerts": "Deaktivér alarmer"
 }

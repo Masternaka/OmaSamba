@@ -41,3 +41,15 @@ install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/omasamba)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_test(NAME admin COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_SOURCE_DIR}/tests/test_admin.py -v)
+
+install(FILES helper/session.py DESTINATION share/omasamba)
+install(CODE "set(omasamba_share \"${CMAKE_CURRENT_SOURCE_DIR}/share\")")
+install(CODE [[
+  foreach(name IN ITEMS omasamba-mounts omasamba-alerts)
+    configure_file("${omasamba_share}/${name}.service.in"
+                   "${CMAKE_CURRENT_LIST_DIR}/${name}.service" @ONLY)
+    file(INSTALL "${CMAKE_CURRENT_LIST_DIR}/${name}.service"
+         DESTINATION "${CMAKE_INSTALL_PREFIX}/share/systemd/user")
+  endforeach()
+]])
+add_test(NAME local_operations COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_SOURCE_DIR}/tests/test_local.py -v)
