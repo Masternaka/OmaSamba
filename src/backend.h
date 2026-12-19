@@ -2,13 +2,16 @@
 #include <QObject>
 #include <QVariantList>
 #include <array>
+#include "services.h"
 
 class Backend : public QObject {
     Q_OBJECT
+    Q_PROPERTY(Services* services READ services CONSTANT)
     Q_PROPERTY(bool running READ running NOTIFY changed)
     Q_PROPERTY(QVariantList pages READ pages NOTIFY changed)
 public:
-    Backend();
+    explicit Backend(QString systemctl = "/usr/bin/systemctl");
+    Services *services() { return &serviceManager; }
     bool running() const { return state.running; }
     QVariantList pages() const;
     Q_INVOKABLE int save(int page, int index, QString name, QString detail, bool flag);
@@ -18,6 +21,7 @@ public:
 signals:
     void changed();
 private:
+    Services serviceManager;
     struct State {
         bool running = true;
         std::array<QVariantList, 7> rows;

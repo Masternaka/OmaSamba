@@ -1,10 +1,28 @@
+![État des services](docs/services.png)
+
+# OmaSamba 0.2
+
+OmaSamba ouvre la page **Services** (touche **9**). Elle affiche les unités systemd de cet ordinateur. Les autres pages restent des simulations indépendantes.
+
+## Services réels
+
+L’état est actualisé à l’ouverture de la page, au retour dans la fenêtre, après une commande et avec **F5**. Une unité active peut être désactivée au démarrage, et inversement. Démarrer, arrêter et redémarrer agissent immédiatement. Activer ou désactiver au démarrage modifie la configuration persistante du service.
+
+Chaque action demande confirmation avant de passer par systemctl et les autorisations du système. Une interruption peut couper des connexions. Le raccourci d’annulation de la démo ne s’applique pas à ces actions.
+
+| Unité | Fonction |
+| --- | --- |
+| smb.service | Serveur de fichiers autonome |
+| nmb.service | Découverte NetBIOS |
+| winbind.service | Comptes de domaine |
+| wsdd.service ou wsdd2.service | Découverte Windows |
+| avahi-daemon.service | Découverte mDNS, également utilisée par d’autres applications |
+
+Les unités absentes ou masquées ne proposent aucune commande. Cette version n’installe aucun paquet et ne configure ni les partages ni le pare-feu. Un service actif ne garantit pas qu’un client accède au partage.
+
+## Démonstration
+
 ![Tableau de bord de démonstration](docs/overview.png)
-
-# OmaSamba 0.1
-
-Simulateur de gestion Samba pour Omarchy, en C++20 et Qt Quick. Le thème et la langue suivent le bureau. Les données sont fictives et disparaissent à la fermeture. L’application ne contacte aucun serveur et ne modifie ni les comptes Linux ni la configuration Samba.
-
-## Essayer
 
 Ouvrir **OmaSamba** depuis le lanceur. Dans **Partages**, ajouter un nom unique et un chemin absolu comme `/srv/photos-2026`. Cocher **Lecture et écriture** pour autoriser les modifications dans la simulation. Ouvrir le **Journal** pour retrouver les actions.
 
@@ -12,12 +30,12 @@ Les comptes, groupes et montages distants se modifient de la même manière. La 
 
 | Touche | Action |
 | --- | --- |
-| 1 à 8 | Changer de section |
+| 1 à 9 | Changer de section |
 | Espace ou Ctrl+N | Ajouter une entrée |
 | Ctrl+E | Modifier la première entrée |
 | Ctrl+Z ou Ctrl+Maj+Z | Annuler ou rétablir une action validée |
 | ? ou Échap | Afficher l’aide ou fermer un dialogue |
-| Q | Quitter et réinitialiser la démo |
+| Q | Quitter et réinitialiser uniquement la démo |
 
 ## Développement
 
@@ -29,8 +47,8 @@ cmake --install build --prefix "$HOME/.local"
 omasamba
 ```
 
-Le modèle en mémoire se trouve dans `src/backend.cpp`, l’interface dans `src/Main.qml` et les traductions dans `src/i18n`. Les tests Qt couvrent le modèle, les traductions, le thème et les interactions clavier et souris.
+La gestion systemd se trouve dans `src/services.cpp`. Le modèle en mémoire se trouve dans `src/backend.cpp`, l’interface dans `src/Main.qml` et les traductions dans `src/i18n`. Les tests Qt couvrent le modèle, les traductions, le thème et les interactions clavier et souris.
 
 ## Suite prévue
 
-Détecter Samba et lire son état, puis isoler les opérations privilégiées derrière Polkit. Avant toute écriture réelle, prévoir la sauvegarde, la validation de la configuration complète, un test d’accès et la restauration en cas d’échec.
+Lire la configuration Samba et préparer une gestion des partages avec Polkit. Avant toute écriture réelle, prévoir la sauvegarde, la validation de la configuration complète, un test d’accès et la restauration en cas d’échec.

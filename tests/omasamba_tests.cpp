@@ -51,6 +51,32 @@ QString fakeHyprctl(const QString &directory) {
     return command;
 }
 
+QString fakeSystemctl(const QString &dir) {
+    const auto path = dir + "/systemctl";
+    write(path, R"(#!/bin/bash
+cd "${0%/*}"
+echo "$*" >> calls
+if [[ $3 != show ]]; then
+    if [[ $3 == stop ]]; then echo denied >&2; exit 1; fi
+    exit 0
+fi
+if [[ -f broken ]]; then echo bad; exit 0; fi
+shift 4
+for name in "$@"; do
+    echo "Id=$name"
+    case "$name" in
+        smb.service) echo -e 'LoadState=loaded\nActiveState=active\nUnitFileState=enabled' ;;
+        nmb.service) echo -e 'LoadState=loaded\nActiveState=failed\nUnitFileState=disabled' ;;
+        winbind.service) echo -e 'LoadState=masked\nActiveState=inactive\nUnitFileState=masked' ;;
+        *) echo -e 'LoadState=not-found\nActiveState=inactive\nUnitFileState=' ;;
+    esac
+    echo
+done
+)");
+    QFile::setPermissions(path,QFile::ReadOwner | QFile::ExeOwner | QFile::WriteOwner);
+    return path;
+}
+
 QJsonObject readCatalog(const QString &path) {
     QFile file(path);
     return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
@@ -168,6 +194,38 @@ class OmaSambaTests : public QObject {
 
 private slots:
     void initTestCase() { QQuickStyle::setStyle("Material"); }
+
+    void serviceStatesAndActions() {
+        QTemporaryDir dir;
+        Services service(fakeSystemctl(dir.path()));
+        service.refresh();
+        QTRY_VERIFY(!service.busy());
+        QCOMPARE(service.units().size(),6);
+        const auto allowed = [&](int i) { return service.units()[i].toMap()["allowed"].toStringList(); };
+        QCOMPARE(allowed(0), QStringList({"stop","restart","disable"}));
+        QCOMPARE(allowed(1), QStringList({"start","enable"}));
+        QVERIFY(allowed(2).isEmpty());
+        QVERIFY(allowed(3).isEmpty());
+        service.manage("sshd.service","stop");
+        service.manage("smb.service","mask");
+        service.manage("wsdd.service","start");
+        QCOMPARE(lines(dir.path()+"/calls"),1);
+        for (const auto &verb : QStringList{"start","restart","enable","disable"}) {
+            service.manage(verb=="start" || verb=="enable" ? "nmb.service" : "smb.service",verb);
+            QTRY_VERIFY(!service.busy());
+            QVERIFY(service.applied());
+        }
+        QCOMPARE(lines(dir.path()+"/calls"),9);
+        service.manage("smb.service","stop");
+        QTRY_VERIFY(!service.busy());
+        QCOMPARE(service.error(),QString("denied"));
+        QVERIFY(!service.applied());
+        QVERIFY(write(dir.path()+"/broken",""));
+        service.refresh();
+        QTRY_VERIFY(!service.busy());
+        QVERIFY(!service.error().isEmpty());
+        QVERIFY(service.units().isEmpty());
+    }
 
     void shares() {
         Backend b;
@@ -392,7 +450,7 @@ private slots:
         Translator translator(dir.path() + "/language");
         QCoreApplication::installTranslator(&translator);
         Theme theme(dir.path());
-        Backend backend;
+        Backend backend(fakeSystemctl(dir.path()));
 
         QQmlApplicationEngine engine;
         QStringList warnings;
@@ -411,6 +469,17 @@ private slots:
         window->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(window));
 
+        QTRY_VERIFY(item(window->contentItem(),"smb.service-stop"));
+        auto *stop = item(window->contentItem(),"smb.service-stop");
+        auto *popup = window->findChild<QObject *>("serviceConfirm");
+        QVERIFY(popup);
+        QTRY_VERIFY(stop->isEnabled());
+        const int calls = lines(dir.path()+"/calls");
+        QTest::mouseClick(window, Qt::LeftButton, {}, stop->mapToScene(stop->boundingRect().center()).toPoint());
+        QTRY_VERIFY(popup->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!popup->property("visible").toBool());
+        QCOMPARE(lines(dir.path()+"/calls"),calls);
         QVERIFY(item(window->contentItem(), "add"));
         QTest::keyClick(window, Qt::Key_2);
         QTRY_COMPARE(window->property("page").toInt(),1);

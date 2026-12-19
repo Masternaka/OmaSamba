@@ -7,7 +7,7 @@ QVariantMap row(const QString &name, const QString &detail, bool flag = true) {
     return {{"name", name}, {"detail", detail}, {"flag", flag}};
 }
 }
-Backend::Backend() {
+Backend::Backend(QString systemctl) : serviceManager(std::move(systemctl)) {
     state.rows[1] = {row("Studio", "/srv/studio"), row("Photos", "/srv/photos", false),
                      row("Archives", "/srv/archives", false)};
     state.rows[2] = {row("alex", "Alex Martin"), row("sam", "Sam Roy"), row("nico", "Nico Lee", false)};

@@ -20,15 +20,15 @@ ApplicationWindow {
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
 
-    property int page: 0
+    property int page: 8
     readonly property int section: Math.max(page,1)
-    readonly property var pages: [qsTr("Overview"), qsTr("Shares"), qsTr("Users"), qsTr("Groups"), qsTr("Network"), qsTr("Sessions"), qsTr("Activity"), qsTr("Settings")]
+    readonly property var pages: [qsTr("Overview"), qsTr("Shares"), qsTr("Users"), qsTr("Groups"), qsTr("Network"), qsTr("Sessions"), qsTr("Activity"), qsTr("Settings"),qsTr("Services")]
     readonly property var events: [qsTr("Demo started"), qsTr("Created"), qsTr("Updated"), qsTr("Removed"), qsTr("Disconnected"), qsTr("Server stopped"), qsTr("Server started")]
     readonly property color panel: Qt.tint(theme.background,Qt.alpha(theme.foreground,0.055))
     readonly property color line: Qt.alpha(theme.foreground,0.14)
     readonly property color muted: Qt.alpha(theme.foreground,0.72)
     readonly property color accent: theme.light ? Qt.darker(theme.accent,1.4) : theme.accent
-    readonly property bool free: !editor.visible && !confirm.visible && !help.visible
+    readonly property bool free: !serviceConfirm.visible && !editor.visible && !confirm.visible && !help.visible
     property int selected: -1
     function edit(i) {
         selected = i
@@ -39,10 +39,10 @@ ApplicationWindow {
         error.text = ""
         editor.open()
     }
-    Shortcut { sequence: "?"; enabled: !editor.visible && !confirm.visible; onActivated: help.opened ? help.close() : help.open() }
+    Shortcut { sequence: "?"; enabled: !serviceConfirm.visible && !editor.visible && !confirm.visible; onActivated: help.opened ? help.close() : help.open() }
     Shortcut { sequence: "Q"; enabled: win.free; onActivated: Qt.quit() }
-    Shortcut { sequence: "Ctrl+Z"; enabled: win.free; onActivated: backend.undo(false) }
-    Shortcut { sequence: "Ctrl+Shift+Z"; enabled: win.free; onActivated: backend.undo(true) }
+    Shortcut { sequence: "Ctrl+Z"; enabled: win.free && win.page!==8; onActivated: backend.undo(false) }
+    Shortcut { sequence: "Ctrl+Shift+Z"; enabled: win.free && win.page!==8; onActivated: backend.undo(true) }
     Shortcut { sequence: "Ctrl+N"; enabled: win.free && win.page < 5; onActivated: win.edit(-1) }
     Shortcut { sequence: "Space"; enabled: win.free && win.page < 5; onActivated: win.edit(-1) }
     Shortcut { sequence: "Ctrl+E"; enabled: win.free && win.page < 5 && table.count>0; onActivated: win.edit(0) }
@@ -54,6 +54,111 @@ ApplicationWindow {
     Shortcut { sequence: "6"; enabled: win.free; onActivated: win.page = 5 }
     Shortcut { sequence: "7"; enabled: win.free; onActivated: win.page = 6 }
     Shortcut { sequence: "8"; enabled: win.free; onActivated: win.page = 7 }
+    readonly property var svc: backend.services
+    property string unit: ""
+    property string verb: ""
+    readonly property var verbs: ({"start": qsTr("Start"), "stop": qsTr("Stop"), "restart": qsTr("Restart"), "enable": qsTr("Enable at boot"), "disable": qsTr("Disable at boot")})
+    readonly property var roles: [qsTr("SMB file sharing · Required"), qsTr("NetBIOS discovery"), qsTr("Domain accounts"), qsTr("Windows discovery"), qsTr("Windows discovery"), qsTr("Local discovery (mDNS)")]
+    function status(row) {
+        if (row.LoadState === "not-found") return qsTr("Not installed")
+        if (row.LoadState === "masked") return qsTr("Masked")
+        if (row.LoadState !== "loaded") return row.LoadState
+        switch (row.ActiveState) {
+            case "active": return qsTr("Running")
+            case "inactive": return qsTr("Stopped")
+            case "failed": return qsTr("Failed")
+            default: return row.ActiveState
+        }
+    }
+    Shortcut { sequence: "9"; enabled: win.free; onActivated: win.page=8 }
+    Shortcut { sequence: "F5"; enabled: win.free && win.page===8; onActivated: win.svc.refresh() }
+    onActiveChanged: if (active && page===8 && free && svc) svc.refresh()
+    Sheet {
+        id: serviceConfirm
+        objectName: "serviceConfirm"
+        Txt { text: win.unit; font.bold: true; font.pixelSize: 20 }
+        Txt {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: win.verb==="enable" || win.verb==="disable"
+                ? qsTr("Change automatic startup on this computer? The current session is unaffected.")
+                : qsTr("Apply to this computer? This can expose network services or interrupt connections.")
+        }
+        RowLayout {
+            Item { Layout.fillWidth: true }
+            OmaButton { text: qsTr("Cancel"); onClicked: serviceConfirm.close() }
+            OmaButton { primary: true; text: win.verbs[win.verb] || ""; onClicked: { serviceConfirm.close(); win.svc.manage(win.unit, win.verb) } }
+        }
+    }
+    component ServiceView: ColumnLayout {
+        spacing: 12
+        Component.onCompleted: win.svc.refresh()
+        RowLayout {
+            Txt { Layout.fillWidth: true; wrapMode: Text.Wrap; text: qsTr("Only smb.service is required for standalone file sharing.") }
+            OmaButton { text: win.svc.busy ? "…" : qsTr("Refresh") + "  F5"; enabled: !win.svc.busy; onClicked: win.svc.refresh() }
+        }
+        Txt {
+            Layout.fillWidth: true
+            visible: text.length>0
+            maximumLineCount: 3
+            wrapMode: Text.Wrap
+            color: win.accent
+            text: win.svc.error || (win.svc.applied ? qsTr("Change applied") : win.svc.units[0]?.LoadState==="not-found" ? qsTr("Server missing. Package to install") + "  ·  samba" : "")
+        }
+        ListView {
+            Layout.fillHeight: true
+            Layout.fillWidth: true
+            clip: true
+            model: win.svc.units
+            ScrollBar.vertical: ScrollBar {}
+            delegate: ColumnLayout {
+                id: serviceRow
+                required property int index
+                required property var modelData
+                width: ListView.view.width
+                spacing: 8
+                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: win.line }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 5
+                    Layout.bottomMargin: 5
+                    Layout.rightMargin: 12
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Txt { text: serviceRow.modelData.Id; font.bold: true }
+                        Txt { text: win.roles[serviceRow.index]; color: win.muted; font.pixelSize: 13 }
+                    }
+                    Item { Layout.fillWidth: true }
+                    ColumnLayout {
+                        Txt { Layout.alignment: Qt.AlignRight; text: win.status(serviceRow.modelData); color: serviceRow.modelData.ActiveState==="active" ? (theme.colors.green || win.accent) : serviceRow.index===0 || serviceRow.modelData.ActiveState==="failed" ? win.accent : win.muted }
+                        Txt {
+                            Layout.alignment: Qt.AlignRight
+                            visible: !!serviceRow.modelData.UnitFileState
+                            font.pixelSize: 13
+                            color: win.muted
+                            text: qsTr("At boot") + " · " + (serviceRow.modelData.UnitFileState==="enabled" ? qsTr("Enabled") : serviceRow.modelData.UnitFileState==="disabled" ? qsTr("Disabled") : serviceRow.modelData.UnitFileState)
+                        }
+                    }
+                }
+                Flow {
+                    Layout.fillWidth: true
+                    Layout.bottomMargin: 6
+                    visible: serviceRow.modelData.allowed.length>0
+                    spacing: 6
+                    Repeater {
+                        model: serviceRow.modelData.allowed
+                        delegate: OmaButton {
+                            required property string modelData
+                            objectName: serviceRow.modelData.Id + "-" + modelData
+                            text: win.verbs[modelData]
+                            enabled: !win.svc.busy
+                            onClicked: { win.unit=serviceRow.modelData.Id; win.verb=modelData; serviceConfirm.open() }
+                        }
+                    }
+                }
+            }
+        }
+    }
     component Txt: Label {
         font.pixelSize: 15
         color: theme.foreground
@@ -61,7 +166,7 @@ ApplicationWindow {
         elide: Text.ElideRight
         verticalAlignment: Text.AlignVCenter
     }
-    component Action: Button {
+    component OmaButton: Button {
         id: actionButton
         property bool primary: false
         horizontalPadding: 16
@@ -122,7 +227,7 @@ ApplicationWindow {
                         }
                     }
                     Item { Layout.fillHeight: true }
-                    Action { Layout.fillWidth: true; text: qsTr("Shortcuts") + "   ?"; onClicked: help.open() }
+                    OmaButton { Layout.fillWidth: true; text: qsTr("Shortcuts") + "   ?"; onClicked: help.open() }
                 }
             }
             ColumnLayout {
@@ -132,7 +237,7 @@ ApplicationWindow {
                 spacing: 18
                 RowLayout {
                     Txt { text: win.pages[win.page]; font.pixelSize: 27; font.bold: true; Layout.fillWidth: true }
-                    Txt { text: qsTr("DEMO  /  In memory only"); color: win.accent; font.pixelSize: 13; font.weight: Font.DemiBold }
+                    Txt { text: win.page===8 ? qsTr("LIVE  /  This computer") : qsTr("DEMO  /  In memory only"); color: win.accent; font.pixelSize: 13; font.weight: Font.DemiBold }
                 }
                 Rectangle {
                     visible: win.page===0 || win.page===7
@@ -150,7 +255,7 @@ ApplicationWindow {
                             Txt { text: backend.running ? qsTr("Server running") : qsTr("Server stopped"); font.pixelSize: 18; font.bold: true }
                             Txt { text: "omarchy.local   /   192.0.2.10"; color: win.muted; font.pixelSize: 14 }
                         }
-                        Action { text: backend.running ? qsTr("Stop") : qsTr("Start"); onClicked: backend.toggleServer() }
+                        OmaButton { text: backend.running ? qsTr("Stop") : qsTr("Start"); onClicked: backend.toggleServer() }
                     }
                 }
                 RowLayout {
@@ -177,11 +282,11 @@ ApplicationWindow {
                 RowLayout {
                     visible: win.page<5
                     Txt { Layout.fillWidth: true; font.pixelSize: 18; font.bold: true; text: win.section===1 ? qsTr("Local shares") : win.section===4 ? qsTr("Remote shares") : "omarchy.local" }
-                    Action { objectName: "add"; primary: true; text: "＋  " + qsTr("Add"); onClicked: win.edit(-1) }
+                    OmaButton { objectName: "add"; primary: true; text: "＋  " + qsTr("Add"); onClicked: win.edit(-1) }
                 }
                 ListView {
                     id: table
-                    visible: win.page!==7
+                    visible: win.page<7
                     Layout.fillHeight: true
                     Layout.fillWidth: true
                     clip: true
@@ -215,11 +320,18 @@ ApplicationWindow {
                                     default: return "" }
                                 }
                             }
-                            Action { visible: win.section<6; text: win.section===5 ? qsTr("Disconnect") : qsTr("Edit"); onClicked: { win.selected=entry.index; if(win.section===5) confirm.open(); else win.edit(entry.index) } }
+                            OmaButton { visible: win.section<6; text: win.section===5 ? qsTr("Disconnect") : qsTr("Edit"); onClicked: { win.selected=entry.index; if(win.section===5) confirm.open(); else win.edit(entry.index) } }
                         }
                     }
                 }
                 Txt { visible: win.page===7; Layout.fillWidth: true; wrapMode: Text.Wrap; text: qsTr("Close the app to reset the demo. No system changes are made.") }
+                Loader {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    visible: active
+                    active: win.page===8
+                    sourceComponent: ServiceView {}
+                }
                 Item { visible: win.page===7; Layout.fillHeight: true }
             }
         }
@@ -249,10 +361,10 @@ ApplicationWindow {
         CheckBox { id: flag; visible: win.section!==3; text: win.section===1 ? qsTr("Read / write") : win.section===2 ? qsTr("Enabled") : qsTr("Mounted") }
         Txt { id: error; visible: text.length>0; Layout.fillWidth: true; wrapMode: Text.Wrap; color: win.accent }
         RowLayout {
-            Action { objectName: "removeButton"; visible: win.selected>=0; text: qsTr("Remove"); onClicked: confirm.open() }
+            OmaButton { objectName: "removeButton"; visible: win.selected>=0; text: qsTr("Remove"); onClicked: confirm.open() }
             Item { Layout.fillWidth: true }
-            Action { text: qsTr("Cancel"); onClicked: editor.close() }
-            Action {
+            OmaButton { text: qsTr("Cancel"); onClicked: editor.close() }
+            OmaButton {
                 primary: true
                 objectName: "saveButton"
                 text: qsTr("Save")
@@ -270,8 +382,8 @@ ApplicationWindow {
         Txt { Layout.fillWidth: true; wrapMode: Text.Wrap; text: (win.section===5 ? qsTr("Disconnect") : qsTr("Remove")) + " " + (backend.pages[win.section]?.[win.selected]?.name || "") + " ?" }
         RowLayout {
             Item { Layout.fillWidth: true }
-            Action { text: qsTr("Cancel"); onClicked: confirm.close() }
-            Action { primary: true; text: qsTr("Confirm"); onClicked: { confirm.close(); editor.close(); backend.remove(win.section,win.selected) } }
+            OmaButton { text: qsTr("Cancel"); onClicked: confirm.close() }
+            OmaButton { primary: true; text: qsTr("Confirm"); onClicked: { confirm.close(); editor.close(); backend.remove(win.section,win.selected) } }
         }
     }
     Sheet {
@@ -284,9 +396,9 @@ ApplicationWindow {
                 required property int index
                 required property string modelData
                 Txt { Layout.fillWidth: true; text: parent.modelData }
-                Txt { color: win.accent; text: ["1 – 8","Ctrl+N / ␣","Ctrl+E","Ctrl+Z","Ctrl+Shift+Z","Q"][parent.index] }
+                Txt { color: win.accent; text: ["1 – 9","Ctrl+N / ␣","Ctrl+E","Ctrl+Z","Ctrl+Shift+Z","Q"][parent.index] }
             }
         }
-        Action { Layout.alignment: Qt.AlignRight; text: qsTr("Close"); onClicked: help.close() }
+        OmaButton { Layout.alignment: Qt.AlignRight; text: qsTr("Close"); onClicked: help.close() }
     }
 }
