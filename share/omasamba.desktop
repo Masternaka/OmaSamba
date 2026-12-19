@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=OmaSamba
+Comment=Simulate Samba administration
+Comment[fr]=Simuler la gestion de Samba
+Comment[da]=Simulér Samba-administration
+Comment[ar]=محاكاة إدارة سامبا
+Exec=omasamba
+Icon=omasamba
+Terminal=false
+Categories=Network;
+StartupWMClass=omasamba
